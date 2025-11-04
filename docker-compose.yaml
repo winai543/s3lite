@@ -1,0 +1,25 @@
+version: '3.8'
+
+services:
+  s3-mock:
+    # Build the image using the local Dockerfile
+    build: .
+    
+    # Name the container for easier management
+    container_name: s3-compatible-server
+    
+    # Map the container port 9000 to the host port 9000
+    ports:
+      - "9000:9000"
+      
+    # Mount volumes to persist data and map the .env file
+    volumes:
+      # Mount DB_ROOT folder to persist SQLite metadata files
+      - ./db_data:/app/db_data
+      # Mount FILE_STORAGE_ROOT folder to persist actual file content (if in file mode)
+      - ./file_storage_data:/app/file_storage_data
+      # Mount the .env file to load configuration (read-only)
+      - ./.env:/app/.env:ro
+    
+    # Restart the container if it stops unexpectedly
+    restart: unless-stopped

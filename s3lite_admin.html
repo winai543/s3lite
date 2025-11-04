@@ -1,0 +1,931 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>S3Lite Admin Dashboard</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+        // Use crypto for UUID generation in the browser, which is used for S3 headers
+        const crypto = window.crypto;
+    </script>
+    <style>
+        body { background-color: #f3f4f6; }
+        .dark body { background-color: #1f2937; color: #f3f4f6; }
+        .admin-table th, .admin-table td { padding: 8px 12px; border-bottom: 1px solid #e5e7eb; }
+        .dark .admin-table th, .dark .admin-table td { border-bottom: 1px solid #374151; }
+        /* Make table header sticky inside the scrollable container */
+        #objectTable thead { position: sticky; top: 48px; /* Adjust based on action bar height */ z-index: 10; }
+        .selected-bucket {
+            background-color: #c7d2fe !important; /* Indigo 200 */
+            color: #1e3a8a !important; /* Dark Blue Text */
+            font-weight: 600;
+        }
+        .selected-object {
+            background-color: #dbeafe !important; /* Blue 100 */
+        }
+        .dark .selected-object {
+            background-color: #1e3a8a !important; /* Blue 900 */
+        }
+        .dark .selected-bucket {
+            background-color: #4338ca !important; /* Indigo 700 */
+            color: #e0e7ff !important; /* Light Blue Text */
+        }
+        .drag-over {
+            border: 3px dashed #3b82f6 !important; /* Blue-500 */
+            background-color: #eff6ff !important; /* Blue-50 */
+        }
+        .dark .drag-over {
+            border-color: #60a5fa !important; /* Blue-400 */
+            background-color: #1e3a8a !important; /* Blue-900 */
+        }
+        .modal-overlay { background-color: rgba(0, 0, 0, 0.7); z-index: 50; }
+    </style>
+</head>
+<body class="p-6">
+    <div class="max-w-6xl mx-auto bg-white shadow-xl rounded-lg p-8 dark:bg-gray-800">
+        <h1 class="text-3xl font-bold text-indigo-600 mb-6 border-b pb-2 dark:text-indigo-400">S3Lite Server Management</h1>
+        <p class="mb-4 text-sm text-gray-600 dark:text-gray-400">
+            S3 Endpoint: <code class="font-mono bg-gray-100 p-1 rounded dark:bg-gray-700" id="endpointDisplay"></code> 
+            (Using key: <code class="font-mono bg-gray-100 p-1 rounded dark:bg-gray-700" id="keyDisplay"></code>)
+        </p>
+
+        <!-- Bucket Management Section -->
+        <div class="mb-8 border-t pt-4">
+            <h2 class="text-2xl font-semibold mb-4 text-gray-800 dark:text-gray-100">Bucket Operations</h2>
+            
+            <div class="flex gap-4 mb-4 items-center">
+                <input type="text" id="newBucketName" placeholder="New Bucket Name" class="flex-1 rounded-lg p-2 border dark:bg-gray-700 dark:border-gray-600">
+                <button onclick="createBucket()" class="bg-indigo-600 hover:bg-indigo-700 text-white font-bold py-2 px-4 rounded-lg transition duration-150 flex-shrink-0">Create Bucket</button>
+                <button onclick="deleteBucketConfirm()" class="bg-red-600 hover:bg-red-700 text-white font-bold py-2 px-4 rounded-lg transition duration-150 flex-shrink-0">Delete Selected</button>
+                <button onclick="listBuckets()" class="bg-gray-400 hover:bg-gray-500 text-white font-bold py-2 px-4 rounded-lg transition duration-150 flex-shrink-0">Refresh List</button>
+            </div>
+            
+            <div id="statusMessage" class="mb-4 p-3 rounded-lg text-sm hidden"></div>
+        </div>
+
+        <!-- Dual Panel View -->
+        <div class="flex gap-6">
+            <!-- Bucket List -->
+            <div class="w-1/3">
+                <h3 class="text-xl font-semibold mb-2 dark:text-gray-200">Buckets</h3>
+                <div class="bg-gray-100 dark:bg-gray-700 rounded-lg h-80 overflow-y-scroll p-2">
+                    <ul id="bucketList" class="space-y-1">
+                        <li class="p-2 text-center text-gray-500">Loading buckets...</li>
+                    </ul>
+                </div>
+            </div>
+
+            <!-- Object List -->
+            <div class="w-2/3">
+                <h3 id="objectHeader" class="text-xl font-semibold mb-2 dark:text-gray-200">Objects in: (None)</h3>
+                <code id="currentPrefixDisplay" class="block text-sm mb-3 text-gray-600 dark:text-gray-400 bg-gray-100 dark:bg-gray-900 p-2 rounded-md">/</code>
+
+                <div id="objectPanelDropZone" class="bg-gray-100 dark:bg-gray-700 rounded-lg h-96 overflow-y-scroll p-2 border-2 border-transparent transition-all">
+                    
+                    <!-- Object Actions -->
+                    <div class="mb-3 flex gap-3 items-center flex-wrap sticky top-0 bg-gray-100 dark:bg-gray-800 p-1 rounded-t-lg border-b dark:border-gray-600">
+                        <button onclick="navigateUp()" id="goUpBtn" class="bg-gray-500 hover:bg-gray-600 text-white text-sm py-1.5 px-3 rounded-lg transition duration-150" disabled>
+                            Go Up ⬆️
+                        </button>
+                        <input type="file" id="fileInput" class="hidden" onchange="uploadSelectedFile()">
+                        <button onclick="document.getElementById('fileInput').click()" class="bg-blue-600 hover:bg-blue-700 text-white text-sm py-1.5 px-3 rounded-lg transition duration-150" title="Or drag and drop files into the panel below">
+                            Upload File
+                        </button>
+                        <button onclick="createFolderPrompt()" class="bg-gray-600 hover:bg-gray-700 text-white text-sm py-1.5 px-3 rounded-lg transition duration-150">
+                            Create Folder
+                        </button>
+                        <div class="border-l border-gray-400 h-6 mx-1"></div>
+                        <button onclick="copySelection()" id="copyBtn" class="bg-cyan-600 hover:bg-cyan-700 text-white text-sm py-1.5 px-3 rounded-lg transition duration-150" disabled>
+                            Copy
+                        </button>
+                        <button onclick="cutSelection()" id="cutBtn" class="bg-orange-500 hover:bg-orange-600 text-white text-sm py-1.5 px-3 rounded-lg transition duration-150" disabled>
+                            Cut
+                        </button>
+                        <button onclick="pasteFromClipboard()" id="pasteBtn" class="bg-purple-600 hover:bg-purple-700 text-white text-sm py-1.5 px-3 rounded-lg transition duration-150" disabled>
+                            Paste
+                        </button>
+                        <button onclick="renamePrompt()" id="renameBtn" class="bg-yellow-500 hover:bg-yellow-600 text-white text-sm py-1.5 px-3 rounded-lg transition duration-150" disabled>
+                            Rename
+                        </button>
+                        <button onclick="deleteObjectConfirm()" id="deleteObjectBtn" class="bg-red-600 hover:bg-red-700 text-white text-sm py-1.5 px-3 rounded-lg transition duration-150" disabled>
+                            Delete Selected
+                        </button>
+                        <button onclick="listObjects(currentBucket, currentPrefix)" class="bg-gray-400 hover:bg-gray-500 text-white text-sm py-1.5 px-3 rounded-lg transition duration-150">
+                            Refresh
+                        </button>
+                        <span id="selectionStatus" class="text-xs text-gray-500 ml-auto">0 items selected</span>
+                    </div>
+
+                    <table id="objectTable" class="min-w-full divide-y divide-gray-300 dark:divide-gray-700">
+                        <thead class="bg-gray-200 dark:bg-gray-700 sticky top-0">
+                            <tr>
+                                <th class="py-2 px-1 text-center w-8">
+                                    <input type="checkbox" id="selectAllCheckbox" onclick="toggleSelectAll(this.checked)" class="rounded">
+                                </th>
+                                <th class="py-2 px-3 text-left text-xs font-medium uppercase tracking-wider">Name</th>
+                                <th class="py-2 px-3 text-left text-xs font-medium uppercase tracking-wider w-20">Size</th>
+                                <th class="py-2 px-3 text-left text-xs font-medium uppercase tracking-wider w-32">Action</th>
+                            </tr>
+                        </thead>
+                        <tbody id="objectTableBody" class="divide-y divide-gray-200 dark:divide-gray-700">
+                            <tr><td colspan="3" class="text-center text-gray-500 py-4">Select a bucket to view objects.</td></tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </div>
+    
+    <!-- Modal for Preview -->
+    <div id="previewModal" class="fixed inset-0 modal-overlay flex items-center justify-center hidden">
+        <div class="bg-white dark:bg-gray-900 rounded-lg p-6 w-11/12 max-w-2xl shadow-2xl">
+            <h3 class="text-xl font-bold mb-4 border-b pb-2">File Preview: <span id="previewKey"></span></h3>
+            <pre id="previewContent" class="max-h-96 overflow-y-scroll p-3 bg-gray-100 dark:bg-gray-800 rounded text-sm whitespace-pre-wrap"></pre>
+            <button onclick="closeModal()" class="mt-4 bg-indigo-600 hover:bg-indigo-700 text-white font-bold py-2 px-4 rounded-lg">Close</button>
+        </div>
+    </div>
+
+    <script>
+        // NOTE: Constants are hardcoded in the client for testing, must match server .env/config.
+        const PORT = 9000;
+        const ACCESS_KEY_ID = 'test-access-key';
+        const ENDPOINT = 'http://localhost:' + PORT;
+        
+        let currentBucket = null;
+        let currentPrefix = ""; // State for current folder path (prefix)
+        let selectedObjects = new Set(); // State for selected objects for deletion
+        
+        // Clipboard for copy/cut/paste
+        let clipboard = {
+            action: null, // 'copy' or 'cut'
+            sourceKeys: []
+        };
+
+        // Display the configuration values
+        document.getElementById('endpointDisplay').textContent = ENDPOINT;
+        document.getElementById('keyDisplay').textContent = ACCESS_KEY_ID;
+
+        // --- Utility Functions ---        
+
+        function showStatus(message, type = 'info') {
+            const el = document.getElementById('statusMessage');
+            el.textContent = message;
+            el.classList.remove('hidden', 'bg-green-100', 'text-green-800', 'bg-red-100', 'text-red-800', 'bg-yellow-100', 'text-yellow-800');
+            el.classList.add('p-3'); 
+            
+            // Apply correct class using array and spread operator
+            el.classList.add(...(
+                type === 'success' ? ['bg-green-100', 'text-green-800', 'dark:bg-green-900', 'dark:text-green-200'] : 
+                type === 'error' ? ['bg-red-100', 'text-red-800', 'dark:bg-red-900', 'dark:text-red-200'] : 
+                ['bg-yellow-100', 'text-yellow-800', 'dark:bg-yellow-900', 'dark:text-yellow-200']
+            ));
+            
+            console.log(`[Status ${type.toUpperCase()}] ${message}`);
+        }
+        
+        function formatBytes(bytes, decimals = 2) {
+            if (bytes === 0) return '0 Bytes';
+            const k = 1024;
+            const dm = decimals < 0 ? 0 : decimals;
+            const sizes = ['Bytes', 'KB', 'MB', 'GB', 'TB'];
+            const i = Math.floor(Math.log(bytes) / Math.log(k));
+            return parseFloat((bytes / Math.pow(k, i)).toFixed(dm)) + ' ' + sizes[i];
+        }
+
+        // --- API HELPERS (Uses simple fetch) ---
+        
+        async function fetchApi(method, path, body = null, contentType = null) {
+             const url = ENDPOINT + path;
+             try {
+                // Generates a minimal auth header for S3 Lite compatibility check
+                const headers = {
+                    'Authorization': 'AWS4-HMAC-SHA256 Credential=' + ACCESS_KEY_ID, 
+                    'X-Amz-Date': new Date().toISOString().replace(/\.\d{3}Z$/, 'Z').replace(/[-:]|\.\d{3}/g, ''),
+                    'x-amz-request-id': crypto.randomUUID(),
+                    ...(contentType && { 'Content-Type': contentType }),
+                    ...(body && { 'Content-Length': body.byteLength || body.length })
+                };
+                
+                const response = await fetch(url, {
+                    method: method,
+                    headers: headers,
+                    body: body
+                });
+                
+                const text = await response.text();
+
+                if (response.status >= 400) {
+                    const parser = new DOMParser();
+                    const xmlDoc = parser.parseFromString(text, "text/xml");
+                    const code = xmlDoc.getElementsByTagName('Code')[0]?.textContent;
+                    const msg = xmlDoc.getElementsByTagName('Message')[0]?.textContent;
+                    
+                    if (code || msg) {
+                        throw new Error((code || 'HTTP ' + response.status) + ': ' + (msg || 'Operation failed.'));
+                    }
+                    throw new Error('HTTP Error ' + response.status + ': ' + text.substring(0, 100));
+                }
+                
+                return { status: response.status, text: text, headers: response.headers, blob: response.blob };
+            } catch (error) {
+                console.error("Fetch API Error:", error);
+                throw error;
+            }
+        }
+
+        // --- UI & Selection Logic ---
+
+        function updateSelectionStatus() {
+            const count = selectedObjects.size;
+            document.getElementById('selectionStatus').textContent = `${count} item(s) selected`;
+            document.getElementById('deleteObjectBtn').disabled = count === 0;
+            document.getElementById('copyBtn').disabled = count === 0;
+            document.getElementById('cutBtn').disabled = count === 0;
+            document.getElementById('renameBtn').disabled = count !== 1; // Enable rename only for single selection
+            document.getElementById('pasteBtn').disabled = clipboard.action === null;
+
+            // Update row highlights
+            const rows = document.querySelectorAll('#objectTableBody tr[data-key]');
+            rows.forEach(row => {
+                const key = row.getAttribute('data-key');
+                if (selectedObjects.has(key)) {
+                    row.classList.add('selected-object');
+                } else {
+                    row.classList.remove('selected-object');
+                }
+            });
+        }
+
+        function clearObjectSelection() {
+            // Note: This does NOT clear the clipboard, only the visual selection
+            selectedObjects.clear();
+            document.getElementById('selectAllCheckbox').checked = false;
+            updateSelectionStatus();
+        }
+
+        window.toggleSelectObject = function(key, checkbox) {
+            if (checkbox.checked) {
+                selectedObjects.add(key);
+            } else {
+                selectedObjects.delete(key);
+            }
+            updateSelectionStatus();
+        };
+
+        window.toggleSelectAll = function(checked) {
+            const checkboxes = document.querySelectorAll('#objectTableBody input[type="checkbox"]');
+            checkboxes.forEach(cb => {
+                cb.checked = checked;
+                const key = cb.getAttribute('data-key');
+                if (checked) selectedObjects.add(key);
+                else selectedObjects.delete(key);
+            });
+            updateSelectionStatus();
+        };
+
+        // --- Clipboard Functions ---
+
+        function copySelection() {
+            if (selectedObjects.size === 0) return;
+            clipboard.action = 'copy';
+            clipboard.sourceKeys = Array.from(selectedObjects);
+            showStatus(`${clipboard.sourceKeys.length} item(s) copied to clipboard. Navigate to a folder and click Paste.`, 'info');
+            updateSelectionStatus(); // To enable paste button
+        }
+
+        function cutSelection() {
+            if (selectedObjects.size === 0) return;
+            clipboard.action = 'cut';
+            clipboard.sourceKeys = Array.from(selectedObjects);
+            showStatus(`${clipboard.sourceKeys.length} item(s) marked for moving. Navigate to a folder and click Paste.`, 'info');
+            updateSelectionStatus(); // To enable paste button
+        }
+
+        function clearClipboard() {
+            clipboard.action = null;
+            clipboard.sourceKeys = [];
+            updateSelectionStatus(); // To disable paste button
+        }
+
+        window.pasteFromClipboard = async function() {
+            if (!clipboard.action || clipboard.sourceKeys.length === 0) return;
+            await batchOperation(clipboard.action === 'cut' ? 'move' : 'copy', clipboard.sourceKeys, currentPrefix);
+            clearClipboard();
+        };
+        
+        // --- Core Application Functions (window scope) ---
+        
+        window.listBuckets = async () => {
+            const listEl = document.getElementById('bucketList');
+            document.getElementById('objectHeader').textContent = 'Objects in: (None)';
+            listEl.innerHTML = '<li class="p-2 text-center text-indigo-400">Refreshing...</li>';
+            clearObjectSelection();
+            
+            try {
+                const { text } = await fetchApi('GET', '/');
+                
+                const parser = new DOMParser();
+                const xmlDoc = parser.parseFromString(text, "text/xml");
+                const bucketNodes = xmlDoc.getElementsByTagName('Bucket');
+                
+                listEl.innerHTML = '';
+                if (bucketNodes.length === 0) {
+                    listEl.innerHTML = '<li class="p-2 text-center text-gray-500">No buckets found.</li>';
+                    showStatus('No buckets found on the server.', 'success');
+                    return;
+                }
+                
+                let currentBucketStillExists = false;
+
+                for (let node of bucketNodes) {
+                    const name = node.getElementsByTagName('Name')[0].textContent;
+                    const date = node.getElementsByTagName('CreationDate')[0].textContent;
+                    
+                    if (name === currentBucket) {
+                        currentBucketStillExists = true;
+                    }
+
+                    const li = document.createElement('li');
+                    li.className = 'p-2 border-b border-gray-200 dark:border-gray-700 cursor-pointer hover:bg-indigo-100 dark:hover:bg-gray-700 transition duration-100 ease-in-out';
+                    if (name === currentBucket) {
+                         li.classList.add('selected-bucket');
+                    }
+                    li.innerHTML = '<span class="font-semibold">' + name + '</span> <span class="text-xs text-gray-500 block dark:text-gray-400">(' + new Date(date).toLocaleDateString() + ')</span>';
+                    li.onclick = () => window.selectBucket(name);
+                    listEl.appendChild(li);
+                }
+
+                if (currentBucket && !currentBucketStillExists) {
+                    currentBucket = null;
+                    document.getElementById('objectHeader').textContent = 'Objects in: (None)';
+                    document.getElementById('objectTableBody').innerHTML = '<tr><td colspan="3" class="text-center text-gray-500 py-4">Bucket was deleted or renamed.</td></tr>';
+                }
+
+                showStatus('Bucket list updated successfully.', 'success');
+                
+            } catch (e) {
+                showStatus('Failed to list buckets. Error: ' + e.message + '. Is the server running on port ' + PORT + '?', 'error');
+            }
+        };
+
+        window.createBucket = async () => {
+            const name = document.getElementById('newBucketName').value.trim();
+            if (!name) return showStatus('Please enter a bucket name.', 'error');
+            
+            try {
+                const { status } = await fetchApi('PUT', '/' + name);
+                
+                if (status === 200) {
+                    showStatus("Bucket '" + name + "' created successfully (or already existed).", 'success');
+                    document.getElementById('newBucketName').value = '';
+                    window.listBuckets();
+                    window.selectBucket(name);
+                } else {
+                    showStatus('Creation failed with status ' + status + '.', 'error');
+                }
+            } catch (e) {
+                showStatus('Creation failed: ' + e.message, 'error');
+            }
+        };
+        
+        window.deleteBucketConfirm = async () => {
+            if (!currentBucket) return showStatus('Please select a bucket to delete.', 'error');
+            if (confirm("Are you sure you want to delete bucket '" + currentBucket + "'? This action cannot be undone and requires the bucket to be EMPTY.")) {
+                await deleteBucket(currentBucket);
+            }
+        };
+
+        async function deleteBucket(name) {
+            try {
+                const { status } = await fetchApi('DELETE', '/' + name);
+                
+                if (status === 204) {
+                    showStatus("Bucket '" + name + "' deleted successfully.", 'success');
+                    currentBucket = null;
+                    document.getElementById('objectHeader').textContent = 'Objects in: (None)';
+                    document.getElementById('objectTableBody').innerHTML = '<tr><td colspan="3" class="text-center text-gray-500 py-4">Select a bucket to view objects.</td></tr>';
+                    window.listBuckets();
+                } else if (status === 409) {
+                     showStatus("Deletion failed: Bucket '" + name + "' is not empty. Delete all objects first.", 'error');
+                } else {
+                     showStatus("Deletion failed. Error: " + (status === 404 ? 'Bucket not found.' : 'Unknown Error'), 'error');
+                }
+            } catch (e) {
+                showStatus('Connection error during bucket deletion: ' + e.message, 'error');
+            }
+        }
+        
+        window.selectBucket = async (bucketName) => {
+            currentBucket = bucketName;
+            document.getElementById('objectHeader').textContent = 'Objects in: ' + bucketName;
+            
+            // Highlight the selected bucket
+            const listItems = document.getElementById('bucketList').getElementsByTagName('li');
+            Array.from(listItems).forEach(li => {
+                li.classList.remove('selected-bucket');
+                if (li.textContent.includes(bucketName)) {
+                    li.classList.add('selected-bucket');
+                }
+            });
+
+            clearObjectSelection();
+            await listObjects(bucketName, ""); // Start at root prefix
+        };
+
+        window.navigateUp = function() {
+            if (!currentPrefix) return;
+            // Find the last slash that isn't the trailing one
+            const pathWithoutTrailingSlash = currentPrefix.slice(0, -1);
+            const lastSlashIndex = pathWithoutTrailingSlash.lastIndexOf('/');
+            
+            const newPrefix = lastSlashIndex !== -1 
+                ? currentPrefix.substring(0, lastSlashIndex + 1)
+                : '';
+            
+            listObjects(currentBucket, newPrefix);
+        };
+
+        async function listObjects(bucketName, prefix = currentPrefix) {
+            if (!bucketName) return;
+
+            // Set global prefix state and update UI path
+            currentPrefix = prefix || "";
+            document.getElementById('currentPrefixDisplay').textContent = '/' + currentPrefix;
+            document.getElementById('goUpBtn').disabled = currentPrefix === '';
+            
+            const tableBody = document.getElementById('objectTableBody');
+            tableBody.innerHTML = '<tr><td colspan="3" class="text-center text-indigo-400 py-4">Loading objects...</td></tr>';
+            clearObjectSelection();
+
+            try {
+                // S3 List Objects V2 API supports delimiter and prefix for hierarchical listing
+                const { text } = await fetchApi('GET', `/${bucketName}?prefix=${prefix}&delimiter=/`);
+                
+                const parser = new DOMParser();
+                const xmlDoc = parser.parseFromString(text, "text/xml");
+                const contentNodes = xmlDoc.getElementsByTagName('Contents');
+                const commonPrefixes = xmlDoc.getElementsByTagName('CommonPrefixes');
+
+                tableBody.innerHTML = '';
+                let totalItems = 0;
+                const commonPrefixKeys = new Set();
+
+                // 1. Render Folders (CommonPrefixes)
+                for (let cp of commonPrefixes) {
+                    const folderKey = cp.getElementsByTagName('Prefix')[0]?.textContent || '';
+                    if (folderKey) {
+                        const displayName = folderKey.substring(currentPrefix.length);
+                        const row = `
+                            <tr data-key="${folderKey.replace(/"/g, '')}">
+                                <td class="py-2 px-1 text-center">
+                                    <input type="checkbox" class="rounded" data-key="${folderKey.replace(/"/g, '')}" onclick="window.toggleSelectObject('${folderKey.replace(/'/g, "\\'")}', this)">
+                                </td>
+                                <td class="py-2 px-3 break-all font-mono text-sm text-indigo-600 dark:text-indigo-400 hover:underline cursor-pointer"
+                                    onclick="window.listObjects('${bucketName}', '${folderKey.replace(/'/g, "\\'")}')">
+                                    <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5 inline-block mr-1" viewBox="0 0 20 20" fill="currentColor"><path d="M2 6a2 2 0 012-2h5l2 2h5a2 2 0 012 2v6a2 2 0 01-2 2H4a2 2 0 01-2-2V6z" /></svg>
+                                    ${displayName}
+                                </td>
+                                <td class="py-2 px-3 text-right">--</td>
+                                <td class="py-2 px-3 text-right">
+                                    <!-- No actions for folders in this row -->
+                                </td>
+                            </tr>
+                        `;
+                        tableBody.innerHTML += row;
+                        commonPrefixKeys.add(folderKey);
+                        totalItems++;
+                    }
+                }
+                
+                // 2. Render Objects (Contents)
+                for (let node of contentNodes) {
+                    const key = node.getElementsByTagName('Key')[0]?.textContent || 'N/A';
+                    // Skip the prefix key itself if it's returned as a content item
+                    if (key === currentPrefix || !key || (key.endsWith('/') && commonPrefixKeys.has(key))) continue; 
+                    
+                    const size = node.getElementsByTagName('Size')[0]?.textContent || '0';
+                    const modified = node.getElementsByTagName('LastModified')[0]?.textContent || 'N/A';
+                    const displayName = key.substring(currentPrefix.length);
+                    const isFolderObject = key.endsWith('/');
+
+                    let row;
+                    if (isFolderObject) {
+                        // This is a folder-like object (e.g., created by some tools, has size 0)
+                        // We render it like a folder from CommonPrefixes
+                        row = `
+                            <tr data-key="${key.replace(/"/g, '')}">
+                                <td class="py-2 px-1 text-center">
+                                    <input type="checkbox" class="rounded" data-key="${key.replace(/"/g, '')}" onclick="window.toggleSelectObject('${key.replace(/'/g, "\\'")}', this)">
+                                </td>
+                                <td class="py-2 px-3 break-all font-mono text-sm text-indigo-600 dark:text-indigo-400 hover:underline cursor-pointer"
+                                    onclick="window.listObjects('${bucketName}', '${key.replace(/'/g, "\\'")}')">
+                                    <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5 inline-block mr-1" viewBox="0 0 20 20" fill="currentColor"><path d="M2 6a2 2 0 012-2h5l2 2h5a2 2 0 012 2v6a2 2 0 01-2 2H4a2 2 0 01-2-2V6z" /></svg>
+                                    ${displayName}
+                                </td>
+                                <td class="py-2 px-3 text-right">--</td>
+                                <td class="py-2 px-3 text-right"></td>
+                            </tr>`;
+                    } else {
+                        // This is a file
+                        row = `
+                            <tr data-key="${key.replace(/"/g, '')}"> 
+                                <td class="py-2 px-1 text-center"><input type="checkbox" class="rounded" data-key="${key.replace(/"/g, '')}" onclick="window.toggleSelectObject('${key.replace(/'/g, "\\'")}', this)"></td>
+                                <td class="py-2 px-3 break-all font-mono text-sm"><svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5 inline-block mr-1" viewBox="0 0 20 20" fill="currentColor"><path fill-rule="evenodd" d="M4 4a2 2 0 012-2h4.586A2 2 0 0112 2.586L15.414 6A2 2 0 0116 7.414V16a2 2 0 01-2 2H6a2 2 0 01-2-2V4zm2 6a1 1 0 011-1h6a1 1 0 110 2H7a1 1 0 01-1-1zm1 3a1 1 0 100 2h6a1 1 0 100-2H7z" clip-rule="evenodd" /></svg>${displayName}</td>
+                                <td class="py-2 px-3 text-right">${formatBytes(parseInt(size))}</td>
+                                <td class="py-2 px-3 text-right">
+                                    <button onclick="window.downloadObject('${key.replace(/'/g, "\\'")}', event)" class="text-blue-600 hover:text-blue-800 text-xs mr-2">⬇️</button>
+                                    <button onclick="window.renamePrompt('${key.replace(/'/g, "\\'")}', event)" class="text-yellow-600 hover:text-yellow-800 text-xs mr-2">✏️</button>
+                                    <button onclick="window.previewObject('${key.replace(/'/g, "\\'")}', event)" class="text-indigo-600 hover:text-indigo-800 text-xs">👁️</button>
+                                </td>
+                            </tr>`;
+                    }
+                    tableBody.innerHTML += row;
+                    totalItems++;
+                }
+
+                if (totalItems === 0) {
+                    tableBody.innerHTML = '<tr><td colspan="4" class="text-center text-gray-500 py-4">This folder is empty.</td></tr>';
+                }
+                showStatus(`${totalItems} items loaded from /${currentBucket}/${currentPrefix}`, 'success');
+
+            } catch (e) {
+                 tableBody.innerHTML = '<tr><td colspan="4" class="text-center text-red-500 py-4">Error loading objects.</td></tr>';
+                 showStatus(`Failed to load objects. Error: ${e.message}`, 'error');
+            }
+        }
+        
+        // --- File/Folder Management ---
+
+        window.uploadSelectedFile = () => handleFileUploads(document.getElementById('fileInput').files);
+
+        window.createFolderPrompt = function() {
+            if (!currentBucket) return showStatus('Please select a bucket first.', 'error');
+            
+            const folderName = prompt("Enter new folder name:");
+            if (folderName) {
+                createFolder(folderName.trim());
+            }
+        };
+
+        async function createFolder(folderName) {
+            if (!currentBucket) return;
+            // Prepend currentPrefix to the folder key
+            const key = currentPrefix + (folderName.endsWith('/') ? folderName : folderName + '/');
+
+            showStatus(`Creating folder '${key}' in ${currentBucket}...`, 'info');
+
+            try {
+                const url = ENDPOINT + '/' + currentBucket + '/' + key;
+                const response = await fetch(url, {
+                    method: 'PUT',
+                    headers: {
+                        'Content-Type': 'application/x-directory',
+                        'Content-Length': 0,
+                        'Authorization': 'AWS4-HMAC-SHA256 Credential=' + ACCESS_KEY_ID, 
+                        'X-Amz-Date': new Date().toISOString().replace(/\.\d{3}Z$/, 'Z').replace(/[-:]|\.\d{3}/g, ''),
+                        'x-amz-request-id': crypto.randomUUID(),
+                    },
+                    body: '' // Empty body
+                });
+                
+                if (response.status === 200) {
+                    showStatus(`Folder '${key}' created successfully!`, 'success');
+                    listObjects(currentBucket, currentPrefix); // Refresh current view
+                } else {
+                    const text = await response.text();
+                    showStatus(`Folder creation failed (HTTP ${response.status}). Response: ${text.substring(0, 100)}`, 'error');
+                }
+            } catch (e) {
+                showStatus(`Folder creation error: ${e.message}`, 'error');
+            }
+        }
+        
+        window.deleteObjectConfirm = async function() {
+            if (selectedObjects.size === 0) return showStatus('No items selected for deletion.', 'error');
+            
+            const itemsToDelete = Array.from(selectedObjects);
+            if (confirm(`Are you sure you want to delete ${itemsToDelete.length} item(s) from bucket '${currentBucket}'? This action cannot be undone.`)) {
+                
+                showStatus(`Deleting ${itemsToDelete.length} item(s)...`, 'info');
+                let successCount = 0;
+                let errorCount = 0;
+
+                for (const key of itemsToDelete) {
+                    try {
+                        // If it's a folder, perform recursive delete
+                        if (key.endsWith('/')) {
+                            await deleteFolderRecursive(currentBucket, key);
+                        } else {
+                            await deleteObject(currentBucket, key);
+                        }
+                        successCount++;
+                    } catch (e) {
+                        console.error(`Failed to delete ${key}:`, e);
+                        errorCount++;
+                    }
+                }
+
+                if (errorCount > 0) {
+                    showStatus(`Finished deleting. ${successCount} succeeded, ${errorCount} failed.`, 'error');
+                } else {
+                    showStatus(`${successCount} item(s) deleted successfully.`, 'success');
+                }
+
+                clearObjectSelection();
+                listObjects(currentBucket, currentPrefix);
+            }
+        };
+
+        async function deleteObject(bucket, key) {
+            const { status } = await fetchApi('DELETE', `/${bucket}/${key}`);
+            if (status !== 204) {
+                throw new Error(`Server returned status ${status} for key ${key}`);
+            }
+        }
+
+        async function deleteFolderRecursive(bucket, prefix) {
+            // 1. List all objects under the prefix
+            const { text } = await fetchApi('GET', `/${bucket}?prefix=${prefix}`);
+            const parser = new DOMParser();
+            const xmlDoc = parser.parseFromString(text, "text/xml");
+            const contentNodes = xmlDoc.getElementsByTagName('Contents');
+            
+            // 2. Create a list of delete promises
+            const deletePromises = Array.from(contentNodes).map(node => {
+                const key = node.getElementsByTagName('Key')[0]?.textContent;
+                return key ? deleteObject(bucket, key) : Promise.resolve();
+            });
+
+            // 3. Execute all deletes
+            await Promise.all(deletePromises);
+        }
+
+        window.renamePrompt = async function(key, event) {
+            if (event) event.stopPropagation();
+
+            // If called from action button, key is provided. If from top button, use selection.
+            const sourceKey = key || (selectedObjects.size === 1 ? Array.from(selectedObjects)[0] : null);
+
+            if (!sourceKey) {
+                return showStatus('Please select exactly one item to rename.', 'error');
+            }
+
+            const isFolder = sourceKey.endsWith('/');
+            const currentName = sourceKey.substring(currentPrefix.length).replace(/\/$/, '');
+            const newName = prompt(`Enter new name for '${currentName}':`, currentName);
+
+            if (newName && newName.trim() !== '' && newName.trim() !== currentName) {
+                let destinationKey = currentPrefix + newName.trim();
+                if (isFolder) {
+                    destinationKey += '/';
+                }
+                await renameObject(sourceKey, destinationKey);
+            }
+        };
+
+        async function renameObject(sourceKey, destinationKey) {
+            if (!currentBucket) return;
+
+            showStatus(`Renaming '${sourceKey}' to '${destinationKey}'...`, 'info');
+
+            try {
+                // Use the custom /_rename endpoint
+                const response = await fetch(ENDPOINT + '/_rename', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ bucket: currentBucket, sourceKey, destinationKey })
+                });
+
+                const result = await response.json();
+                if (!response.ok) throw new Error(result.error || `HTTP ${response.status}`);
+
+                showStatus(result.message, 'success');
+                listObjects(currentBucket, currentPrefix); // Refresh view
+            } catch (e) {
+                showStatus(`Rename failed: ${e.message}`, 'error');
+            }
+        }
+        
+        // --- Preview and Download ---
+        
+        // Helper function to fetch object data (for preview/download)
+        async function fetchObjectData(bucket, key) {
+            try {
+                // We use standard fetch here to get the response object directly, which is needed for the blob/type
+                const url = ENDPOINT + '/' + bucket + '/' + key;
+                const response = await fetch(url, {
+                    method: 'GET',
+                    headers: {
+                        'Authorization': 'AWS4-HMAC-SHA256 Credential=' + ACCESS_KEY_ID, 
+                        'X-Amz-Date': new Date().toISOString().replace(/\.\d{3}Z$/, 'Z').replace(/[-:]|\.\d{3}/g, ''),
+                        'x-amz-request-id': crypto.randomUUID(),
+                    }
+                });
+                
+                if (response.status !== 200) {
+                    const errorText = await response.text();
+                    throw new Error(`Failed to fetch file (HTTP ${response.status}): ${errorText.substring(0, 100)}`);
+                }
+                
+                const blob = await response.blob();
+                const contentType = response.headers.get('Content-Type') || 'application/octet-stream';
+
+                return { blob, contentType };
+            } catch (e) {
+                console.error("Download fetch error:", e);
+                throw e;
+            }
+        }
+
+        async function batchOperation(action, sourceKeys, destinationPrefix) {
+            if (!currentBucket) return;
+
+            const operations = sourceKeys.map(sourceKey => {
+                const isFolder = sourceKey.endsWith('/');
+                const baseName = sourceKey.split('/').filter(Boolean).pop();
+                let destinationKey = destinationPrefix + baseName;
+                if (isFolder) destinationKey += '/';
+                return { sourceKey, destinationKey };
+            });
+
+            // Prevent pasting into self or subfolder
+            if (action === 'move' && operations.some(op => destinationPrefix.startsWith(op.sourceKey))) {
+                return showStatus('Cannot move a folder into itself or a subfolder.', 'error');
+            }
+
+            showStatus(`Performing '${action}' on ${operations.length} item(s)...`, 'info');
+
+            try {
+                const response = await fetch(ENDPOINT + '/_batch', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ bucket: currentBucket, action, operations })
+                });
+                const result = await response.json();
+                if (!response.ok) throw new Error(result.error || `HTTP ${response.status}`);
+                showStatus(result.message, 'success');
+                listObjects(currentBucket, currentPrefix); // Refresh current view
+            } catch (e) {
+                showStatus(`Batch operation failed: ${e.message}`, 'error');
+            }
+        }
+
+        // Generic function to upload a single file, returns a promise with status
+        async function uploadFile(file) {
+            const key = currentPrefix + file.name;
+            try {
+                const fileContent = await file.arrayBuffer();
+                const url = `${ENDPOINT}/${currentBucket}/${key}`;
+                
+                const response = await fetch(url, {
+                    method: 'PUT',
+                    headers: {
+                        'Content-Type': file.type || 'application/octet-stream',
+                        'Content-Length': file.size,
+                        'Authorization': `AWS4-HMAC-SHA256 Credential=${ACCESS_KEY_ID}`,
+                        'X-Amz-Date': new Date().toISOString().replace(/\.\d{3}Z$/, 'Z').replace(/[-:]/g, ''),
+                        'x-amz-request-id': crypto.randomUUID(),
+                    },
+                    body: fileContent
+                });
+
+                if (response.status === 200) {
+                    return { success: true, key };
+                } else {
+                    const text = await response.text();
+                    console.error(`Upload failed for ${key}:`, text);
+                    return { success: false, key, error: `HTTP ${response.status}` };
+                }
+            } catch (e) {
+                console.error(`Upload process error for ${key}:`, e);
+                return { success: false, key, error: e.message };
+            }
+        }
+
+        // Handles a FileList from either input or drag-and-drop
+        async function handleFileUploads(files) {
+            if (!currentBucket) return showStatus('Please select a bucket before uploading.', 'error');
+            if (!files || files.length === 0) return;
+
+            showStatus(`Uploading ${files.length} file(s)...`, 'info');
+
+            const uploadPromises = Array.from(files).map(uploadFile);
+            const results = await Promise.allSettled(uploadPromises);
+
+            const successCount = results.filter(r => r.status === 'fulfilled' && r.value.success).length;
+            const errorCount = files.length - successCount;
+
+            if (errorCount > 0) {
+                showStatus(`Upload complete. ${successCount} succeeded, ${errorCount} failed. Check console for details.`, 'error');
+            } else {
+                showStatus(`${successCount} file(s) uploaded successfully!`, 'success');
+            }
+
+            // Clear file input
+            document.getElementById('fileInput').value = '';
+
+            // Refresh the view
+            listObjects(currentBucket, currentPrefix);
+        }
+
+        window.downloadObject = async function(key, event) {
+            event.stopPropagation();
+            if (!currentBucket) return;
+            
+            showStatus(`Fetching '${key}' for download...`, 'info');
+            
+            try {
+                const { blob, contentType } = await fetchObjectData(currentBucket, key);
+
+                const url = window.URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                a.style.display = 'none';
+                a.href = url;
+                a.download = key.split('/').pop(); // Use the file name part of the key
+                document.body.appendChild(a);
+                a.click();
+                
+                // Clean up
+                window.URL.revokeObjectURL(url);
+                document.body.removeChild(a);
+                
+                showStatus(`Download of '${key}' initiated successfully (${contentType}).`, 'success');
+            } catch (e) {
+                showStatus(`Download failed: ${e.message}`, 'error');
+            }
+        };
+
+        window.previewObject = async function(key, event) {
+            event.stopPropagation();
+            if (!currentBucket) return;
+
+            showStatus(`Fetching '${key}' for preview...`, 'info');
+            
+            try {
+                const { blob, contentType } = await fetchObjectData(currentBucket, key);
+
+                document.getElementById('previewKey').textContent = key;
+                const previewContentEl = document.getElementById('previewContent');
+
+                if (contentType.startsWith('text/') || contentType === 'application/json' || contentType === 'application/xml') {
+                    // Read text content
+                    const text = await blob.text();
+                    previewContentEl.textContent = text;
+                } else if (contentType.startsWith('image/')) {
+                    // Display image using URL object
+                    const url = window.URL.createObjectURL(blob);
+                    previewContentEl.innerHTML = `<img src="${url}" class="max-w-full h-auto mx-auto" alt="Preview Image" onerror="this.outerHTML='<p class=\'text-red-500\'>Image preview failed.</p>'">`;
+                } else {
+                    previewContentEl.textContent = `[Binary Content: Cannot display type ${contentType}. Please use the Download button.]`;
+                }
+
+                document.getElementById('previewModal').classList.remove('hidden');
+                showStatus(`Preview loaded for '${key}'.`, 'success');
+            } catch (e) {
+                showStatus(`Preview failed: ${e.message}`, 'error');
+            }
+        };
+        
+        window.closeModal = function() {
+             document.getElementById('previewModal').classList.add('hidden');
+             document.getElementById('previewContent').innerHTML = '';
+             document.getElementById('previewKey').textContent = '';
+        };
+
+        // --- Initialization ---
+
+        document.addEventListener('DOMContentLoaded', () => {
+            window.listBuckets();
+            showStatus('Welcome to S3Lite Admin. Loading data...', 'info');
+
+            // --- Drag and Drop Event Listeners ---
+            const dropZone = document.getElementById('objectPanelDropZone');
+
+            dropZone.addEventListener('dragenter', (e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                if (currentBucket) dropZone.classList.add('drag-over');
+            });
+
+            dropZone.addEventListener('dragover', (e) => {
+                e.preventDefault();
+                e.stopPropagation();
+            });
+
+            dropZone.addEventListener('dragleave', (e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                dropZone.classList.remove('drag-over');
+            });
+
+            dropZone.addEventListener('drop', (e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                dropZone.classList.remove('drag-over');
+                handleFileUploads(e.dataTransfer.files);
+            });
+        });
+    </script>
+</body>
+</html>
