@@ -1,6 +1,10 @@
 S3lite - S3 Compatible Server (Node.js & sqlite)
 ====================================================
 
+**⚠️ WARNING: NOT FOR PRODUCTION USE ⚠️**
+This server is designed for local development and testing purposes only. It is NOT recommended for use in a production environment due to simplified security, error handling, and lack of advanced features.
+
+
 This project provides a simple, self-contained server implementation that mimics the basic API functionality of AWS S3. It uses Node.js with Express.js and the stable, synchronous `sqlite` library for object metadata storage.
 
 **Data Storage Modes:** The server supports two modes for storing object content, configurable via the `.env` file:
@@ -149,4 +153,3 @@ The server simulates S3 architecture by:
 Developer: Winai Reungjam
 
 License: MIT License
-
