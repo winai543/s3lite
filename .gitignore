@@ -1,18 +1,25 @@
-# General Node.js ignores
-node_modules/
-dist/
-build/
-.DS_Store
-npm-debug.log
-yarn-error.log
+# Dependencies and generated output
+/node_modules/
+/coverage/
+/dist/
+/build/
+
+# Local environment files and secrets
 .env
-.idea
+.env.*
+!.env.example
+
+# Runtime object storage data (keep the empty directories)
+/db_data/*
+!/db_data/.gitkeep
+/file_storage_data/*
+!/file_storage_data/.gitkeep
+
+# Logs and local tool files
 *.log
-
-# Ignore database files but keep the directory structure
-db_data/*
-!db_data/.gitkeep
-
-file_storage_data/*
-!file_storage_data/.gitkeep
-coverage/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+.DS_Store
+Thumbs.db
+.idea/
