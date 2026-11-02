@@ -20,7 +20,6 @@
  * - Two Storage Modes: 'BASE64_SQLITE' (all in DB) and 'PHYSICAL_FILE' (metadata in DB, content on disk).
  */
 const express = require('express');
-const bodyParser = require('body-parser');
 const dotenv = require('dotenv');
 const fs = require('fs/promises'); // Use fs/promises for async operations
 const fsSync = require('fs'); // Use fsSync for synchronous operations (required by better-sqlite3)
@@ -30,20 +29,44 @@ const Database = require('better-sqlite3'); // Synchronous DB library
 const XML = require('xml'); // Library for generating XML responses
 
 // Load environment variables from .env file
-dotenv.config();
+dotenv.config({ quiet: true });
 
 // --- Configuration ---
 const PORT = process.env.PORT || 9000;
 const DB_ROOT = process.env.DB_ROOT || 'db_data'; // Folder for SQLite metadata files
 const VALID_ACCESS_KEY_ID = process.env.ACCESS_KEY_ID || 'test-access-key';
-const VALID_SECRET_ACCESS_KEY = process.env.SECRET_ACCESS_KEY || 'test-secret-key'; 
 const TEMPLATE_DB_NAME = 'template.db'; // Name of the schema template file
 
 // Limits
-const MAX_FILE_SIZE_MB = parseInt(process.env.MAX_FILE_SIZE_MB) || 100;
-const MAX_OBJECT_COUNT = parseInt(process.env.MAX_OBJECT_COUNT) || 10000;
+const MAX_FILE_SIZE_MB = positiveInteger('MAX_FILE_SIZE_MB', 100);
+const MAX_OBJECT_COUNT = positiveInteger('MAX_OBJECT_COUNT', 10000);
 const STORAGE_MODE = process.env.STORAGE_MODE || 'BASE64_SQLITE'; // BASE64_SQLITE or PHYSICAL_FILE
 const FILE_STORAGE_ROOT = process.env.FILE_STORAGE_ROOT || 'file_storage_data'; // Folder for file content
+
+function positiveInteger(name, fallback) {
+    const value = Number(process.env[name] ?? fallback);
+    if (!Number.isSafeInteger(value) || value <= 0) throw new Error(`${name} must be a positive integer`);
+    return value;
+}
+
+if (!['BASE64_SQLITE', 'PHYSICAL_FILE'].includes(STORAGE_MODE)) {
+    throw new Error('STORAGE_MODE must be BASE64_SQLITE or PHYSICAL_FILE');
+}
+
+function validBucket(bucket) {
+    return typeof bucket === 'string' && /^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$/.test(bucket)
+        && !bucket.includes('..') && !bucket.includes('.-') && !bucket.includes('-.')
+        && !/^\d+\.\d+\.\d+\.\d+$/.test(bucket);
+}
+
+function validKey(key) {
+    return typeof key === 'string' && key.length > 0 && !key.includes('\0') && Buffer.byteLength(key) <= 1024;
+}
+
+// Object names are opaque S3 keys, never paths on the host filesystem.
+function newObjectPath(bucket) {
+    return path.join(path.resolve(FILE_STORAGE_ROOT), bucket, '.objects', crypto.randomUUID());
+}
 
 // --- Utility Functions (DB/File Setup) ---
 
@@ -79,7 +102,7 @@ async function initializeTemplateDB() {
         // Set PRAGMA
         db.pragma('journal_mode = WAL');
         db.pragma('synchronous = NORMAL');
-        
+
         // Initialize Schema within a transaction
         // NOTE: The 'data_base64' column is now dual-purpose: it stores EITHER Base64 string OR File Path.
         db.transaction(() => {
@@ -90,11 +113,11 @@ async function initializeTemplateDB() {
                     size INTEGER NOT NULL,
                     contentType TEXT,
                     lastModified TEXT NOT NULL,
-                    data_base64 TEXT NOT NULL 
+                    data_base64 TEXT NOT NULL
                 );
             `);
         })();
-        
+
         db.close();
         console.log(`[DB Template] Template DB initialized and closed successfully.`);
 
@@ -115,37 +138,33 @@ async function initializeTemplateDB() {
 const dbConnections = new Map(); // Stores open DB connections
 
 function getDB(bucket) {
+    if (!validBucket(bucket)) return null;
+    if (!fsSync.existsSync(path.join(path.resolve(DB_ROOT), `${bucket}_metadata.db`))) return null;
     // 1. Check if connection is already open and ready
     if (dbConnections.has(bucket)) {
         return dbConnections.get(bucket);
     }
-    
+
     try {
         // --- Use Absolute Path for robustness ---
         const absoluteDbRoot = path.resolve(DB_ROOT);
-        
+
         // Ensure DB root directory exists synchronously
         if (!fsSync.existsSync(absoluteDbRoot)) {
             fsSync.mkdirSync(absoluteDbRoot, { recursive: true });
         }
 
         const dbPath = path.join(absoluteDbRoot, `${bucket}_metadata.db`);
-        
-        // Check if file exists (for logging purposes)
-        let isNew = false;
-        if (!fsSync.existsSync(dbPath)) {
-            isNew = true;
-        }
-        
+
         // Use better-sqlite3. This is SYNCHRONOUS.
         const db = new Database(dbPath, {
             timeout: 5000 // Timeout in milliseconds for when the database is locked
         });
-        
+
         // Enable WAL mode for better concurrency and performance
-        db.pragma('journal_mode = WAL'); 
+        db.pragma('journal_mode = WAL');
         db.pragma('synchronous = NORMAL');
-        
+
         // --- Schema Check and Initialization ---
         // Check if the table exists (Handles cases where template copy failed or file existed but was empty)
         const tableExists = db.prepare(`SELECT name FROM sqlite_master WHERE type='table' AND name='Objects'`).get();
@@ -161,12 +180,12 @@ function getDB(bucket) {
                         size INTEGER NOT NULL,
                         contentType TEXT,
                         lastModified TEXT NOT NULL,
-                        data_base64 TEXT NOT NULL 
+                        data_base64 TEXT NOT NULL
                     );
                 `);
             })();
         }
-        
+
         // --- Performance: Prepare statements once per connection for reuse ---
         if (!db.preparedStatements) {
             db.preparedStatements = {
@@ -176,11 +195,11 @@ function getDB(bucket) {
                     VALUES (?, ?, ?, ?, ?, ?)
                 `),
                 // For handleGetObject and handleDeleteObject cleanup
-                get: db.prepare(`SELECT * FROM Objects WHERE key = ?`), 
+                get: db.prepare(`SELECT * FROM Objects WHERE key = ?`),
                 // For handleHeadObject
                 head: db.prepare(`SELECT etag, size, contentType, lastModified FROM Objects WHERE key = ?`),
                 // For handleDeleteObject
-                delete: db.prepare(`DELETE FROM Objects WHERE key = ?`) 
+                delete: db.prepare(`DELETE FROM Objects WHERE key = ?`)
             };
         }
 
@@ -244,7 +263,7 @@ function authMiddleware(req, res, next) {
         const errorXml = createS3Error('InvalidRequest', 'Authorization header or query parameters missing.', req.path);
         return res.status(400).type('application/xml').send(errorXml);
     }
-    
+
     if (accessKeyId !== VALID_ACCESS_KEY_ID) {
         const errorXml = createS3Error('AccessDenied', 'The provided access key is not valid.', req.path);
         return res.status(403).type('application/xml').send(errorXml);
@@ -276,18 +295,20 @@ function extractAuthInfo(req) {
  * It decodes URI components to handle special characters in names.
  */
 function s3PathResolver(req, res, next) {
-    const segments = req.path.split('/').filter(s => s.length > 0);
-    
-    if (segments.length === 0) {
-        req.bucket = null; // Root
-        req.key = null;
-        return next();
+    try {
+        const match = req.path.match(/^\/([^/]+)(?:\/(.*))?$/);
+        req.bucket = match ? decodeURIComponent(match[1]) : null;
+        req.key = match && match[2] ? decodeURIComponent(match[2]) : null;
+        if (req.bucket && !validBucket(req.bucket)) {
+            return res.status(400).type('application/xml').send(createS3Error('InvalidBucketName', 'Invalid bucket name.', req.path));
+        }
+        if (req.key !== null && !validKey(req.key)) {
+            return res.status(400).type('application/xml').send(createS3Error('InvalidArgument', 'Invalid object key.', req.path));
+        }
+        next();
+    } catch {
+        res.status(400).type('application/xml').send(createS3Error('InvalidURI', 'Malformed URI encoding.', req.path));
     }
-
-    req.bucket = decodeURIComponent(segments[0]);
-    req.key = segments.length > 1 ? decodeURIComponent(segments.slice(1).join('/')) : null;
-    
-    next();
 }
 
 // --- Handler Functions --- (Async functions using fs/promises)
@@ -299,7 +320,7 @@ function s3PathResolver(req, res, next) {
 async function handleListBuckets(req, res) {
     try {
         const absoluteDbRoot = path.resolve(DB_ROOT);
-        
+
         const dbFiles = await fs.readdir(absoluteDbRoot).catch(() => []);
         const bucketNames = dbFiles
             .filter(file => file.endsWith('_metadata.db') && file !== TEMPLATE_DB_NAME)
@@ -337,10 +358,10 @@ async function handleHeadBucket(req, res) {
     try {
         const dbPath = path.join(path.resolve(DB_ROOT), `${bucket}_metadata.db`);
         await fs.access(dbPath);
-        
+
         res.set('x-amz-id-2', crypto.randomUUID());
         res.set('x-amz-request-id', crypto.randomUUID());
-        res.set('Content-Length', 0); 
+        res.set('Content-Length', 0);
         res.status(200).send();
     } catch (error) {
         if (error.code === 'ENOENT') {
@@ -357,11 +378,11 @@ async function handleHeadBucket(req, res) {
  */
 async function handleCreateBucket(req, res) {
     const { bucket } = req;
-    
+
     try {
         const absoluteDbRoot = path.resolve(DB_ROOT);
-        const dbPath = path.join(absoluteDbRoot, `${bucket}_metadata.db`); 
-        const templateDbPath = path.join(absoluteDbRoot, TEMPLATE_DB_NAME); 
+        const dbPath = path.join(absoluteDbRoot, `${bucket}_metadata.db`);
+        const templateDbPath = path.join(absoluteDbRoot, TEMPLATE_DB_NAME);
 
         // Check if file already exists
         let exists = await fs.access(dbPath).then(() => true).catch(() => false);
@@ -370,26 +391,24 @@ async function handleCreateBucket(req, res) {
             // 200 OK if the Bucket already exists
             res.set('x-amz-id-2', crypto.randomUUID());
             res.set('x-amz-request-id', crypto.randomUUID());
-            res.set('Content-Length', 0); 
-            return res.status(200).end(); 
+            res.set('Content-Length', 0);
+            return res.status(200).end();
         }
 
-        // Check Max Bucket Count (simple file count of DBs)
-        const currentBuckets = (await fs.readdir(absoluteDbRoot).catch(() => [])).filter(f => f.endsWith('_metadata.db')).length;
-        if (currentBuckets >= MAX_OBJECT_COUNT) {
-             return res.status(507).type('application/xml').send(createS3Error('StorageLimitExceeded', 'Maximum bucket count reached', `/${bucket}`));
-        }
-        
         // Copy the template file
-        await fs.copyFile(templateDbPath, dbPath);
+        try {
+            await fs.copyFile(templateDbPath, dbPath, fsSync.constants.COPYFILE_EXCL);
+        } catch (error) {
+            if (error.code !== 'EEXIST') throw error;
+        }
 
         // Open the copied DB synchronously (populates the connection cache)
-        getDB(bucket); 
-        
+        getDB(bucket);
+
         res.set('x-amz-id-2', crypto.randomUUID());
         res.set('x-amz-request-id', crypto.randomUUID());
-        res.set('Content-Length', 0); 
-        res.status(200).end(); 
+        res.set('Content-Length', 0);
+        res.status(200).end();
 
     } catch (error) {
         console.error(`[Handler Error] Create Bucket ${bucket}:`, error);
@@ -406,15 +425,15 @@ async function handleDeleteBucket(req, res) {
 
     try {
         const dbPath = path.join(path.resolve(DB_ROOT), `${bucket}_metadata.db`);
-        
+
         const exists = await fs.access(dbPath).then(() => true).catch(() => false);
         if (!exists) {
-            return res.status(204).end(); // S3 returns 204 even if the bucket doesn't exist
+            return res.status(404).type('application/xml').send(createS3Error('NoSuchBucket', 'The specified bucket does not exist.', `/${bucket}`));
         }
-        
+
         const db = getDB(bucket); // Synchronous
         const objectCount = db.prepare(`SELECT COUNT(*) as count FROM Objects`).get(); // Synchronous execution
-        
+
         if (objectCount.count > 0) {
             return res.status(409).type('application/xml').send(createS3Error('BucketNotEmpty', 'The bucket you tried to delete is not empty.', `/${bucket}`));
         }
@@ -426,15 +445,10 @@ async function handleDeleteBucket(req, res) {
                 if (e.code !== 'ENOENT') console.warn(`[Storage] Warning: Failed to remove file storage directory for ${bucket}:`, e.message);
             });
         }
-        
-        // Close and delete DB file
-        try {
-            db.close(); 
-            dbConnections.delete(bucket);
-            await fs.unlink(dbPath); // Async file deletion
-        } catch (e) {
-            console.error(`[DB] Warning: Could not close/delete DB file for ${bucket}:`, e.message);
-        }
+
+        db.close();
+        dbConnections.delete(bucket);
+        await fs.unlink(dbPath);
 
         res.set('x-amz-id-2', crypto.randomUUID());
         res.set('x-amz-request-id', crypto.randomUUID());
@@ -458,60 +472,49 @@ async function handleDeleteBucket(req, res) {
 async function handleListObjects(req, res) {
     try {
         const { bucket } = req;
-        const { prefix = '', delimiter = '' } = req.query;
-
-        const db = getDB(bucket); // getDB handles existence checks
-        if (!db) return res.status(404).type('application/xml').send(createS3Error('NoSuchBucket', 'The specified bucket does not exist.', `/${bucket}`));
-
-        const objects = db.prepare(`SELECT key, etag, size, lastModified FROM Objects WHERE key LIKE ? ORDER BY key ASC`).all(`${prefix}%`);
-
-        const contents = [];
-        const commonPrefixes = new Set();
-
-        if (delimiter) {
-            for (const obj of objects) {
-                const keySuffix = obj.key.substring(prefix.length);
-                const delimiterIndex = keySuffix.indexOf(delimiter);
-
-                if (delimiterIndex !== -1) {
-                    // This is a "subfolder"
-                    const commonPrefix = prefix + keySuffix.substring(0, delimiterIndex + 1);
-                    commonPrefixes.add(commonPrefix);
-                } else if (keySuffix.length > 0) {
-                    // This is a file in the current "folder"
-                    contents.push(obj);
-                }
-            }
-        } else {
-            // No delimiter, just list all matching objects
-            contents.push(...objects);
+        const { prefix = '', delimiter = '', 'start-after': startAfter = '', 'continuation-token': token } = req.query;
+        const maxKeys = req.query['max-keys'] === undefined ? 1000 : Number(req.query['max-keys']);
+        if (![prefix, delimiter, startAfter].every(value => typeof value === 'string')
+            || !Number.isInteger(maxKeys) || maxKeys < 0) {
+            return res.status(400).type('application/xml').send(createS3Error('InvalidArgument', 'Invalid listing parameters.', req.path));
         }
-
+        let after = startAfter;
+        if (token !== undefined) {
+            try {
+                const decoded = JSON.parse(Buffer.from(token, 'base64url').toString());
+                if (decoded.bucket !== bucket || decoded.prefix !== prefix || decoded.delimiter !== delimiter || typeof decoded.after !== 'string') throw new Error();
+                after = decoded.after;
+            } catch {
+                return res.status(400).type('application/xml').send(createS3Error('InvalidArgument', 'Invalid continuation token.', req.path));
+            }
+        }
+        const db = getDB(bucket);
+        if (!db) return res.status(404).type('application/xml').send(createS3Error('NoSuchBucket', 'The specified bucket does not exist.', `/${bucket}`));
+        // substr provides literal, case-sensitive prefix matching, including '%' and '_'.
+        const objects = db.prepare('SELECT key, etag, size, lastModified FROM Objects WHERE substr(key, 1, length(?)) = ? ORDER BY key').all(prefix, prefix);
+        const entries = new Map();
+        for (const obj of objects) {
+            const index = delimiter ? obj.key.indexOf(delimiter, prefix.length) : -1;
+            const key = index < 0 ? obj.key : obj.key.slice(0, index + delimiter.length);
+            if (Buffer.compare(Buffer.from(key), Buffer.from(after)) > 0) entries.set(key, index < 0 ? obj : null);
+        }
+        const limit = Math.min(maxKeys, 1000);
+        const page = [...entries].slice(0, limit);
+        const truncated = limit > 0 && entries.size > page.length;
+        const nextToken = truncated ? Buffer.from(JSON.stringify({ bucket, prefix, delimiter, after: page.at(-1)[0] })).toString('base64url') : null;
         const listObjectsXml = XML({
             ListBucketResult: [
-                { Name: bucket },
-                { Prefix: prefix },
-                { Delimiter: delimiter },
-                { KeyCount: contents.length + commonPrefixes.size },
-                { MaxKeys: 1000 },
-                { IsTruncated: false },
-                ...Array.from(commonPrefixes).map(p => ({
-                    CommonPrefixes: [
-                        { Prefix: p }
-                    ]
-                })),
-                ...contents.map(obj => ({
-                    Contents: [
-                        { Key: obj.key },
-                        { LastModified: obj.lastModified },
-                        { ETag: `"${obj.etag}"` },
-                        { Size: obj.size },
-                        { Owner: [{ ID: VALID_ACCESS_KEY_ID }, { DisplayName: 'TestUser' }] },
-                    ]
-                }))
+                { _attr: { xmlns: 'http://s3.amazonaws.com/doc/2006-03-01/' } },
+                { Name: bucket }, { Prefix: prefix }, { Delimiter: delimiter },
+                { KeyCount: page.length }, { MaxKeys: limit }, { IsTruncated: truncated },
+                ...(token ? [{ ContinuationToken: token }] : []),
+                ...(nextToken ? [{ NextContinuationToken: nextToken }] : []),
+                ...page.map(([key, obj]) => obj ? { Contents: [
+                    { Key: key }, { LastModified: obj.lastModified }, { ETag: obj.etag }, { Size: obj.size }, { StorageClass: 'STANDARD' }
+                ] } : { CommonPrefixes: [{ Prefix: key }] })
             ]
         }, { declaration: true });
-        
+
         res.set('x-amz-id-2', crypto.randomUUID());
         res.set('x-amz-request-id', crypto.randomUUID());
         res.status(200).type('application/xml').send(listObjectsXml);
@@ -529,47 +532,53 @@ async function handleListObjects(req, res) {
 async function handlePutObject(req, res) {
     const { bucket, key } = req;
 
-    try {        
+    try {
         const db = getDB(bucket); // Synchronous
         if (!db) return res.status(404).type('application/xml').send(createS3Error('NoSuchBucket', 'The specified bucket does not exist.', `/${bucket}`));
-        const bodyBuffer = req.body;
+        const bodyBuffer = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0);
         const bodySize = bodyBuffer ? bodyBuffer.length : 0;
-        
+
         if (bodySize > MAX_FILE_SIZE_MB * 1024 * 1024) {
              return res.status(400).type('application/xml').send(createS3Error('EntityTooLarge', `Your proposed upload exceeds the maximum allowed object size (${MAX_FILE_SIZE_MB} MB).`, `/${bucket}/${key}`));
         }
 
         // Check Max Object Count
         const objectCount = db.prepare(`SELECT COUNT(*) as count FROM Objects`).get();
-        if (objectCount.count >= MAX_OBJECT_COUNT) {
+        if (objectCount.count >= MAX_OBJECT_COUNT && !db.preparedStatements.get.get(key)) {
             return res.status(507).type('application/xml').send(createS3Error('LimitExceeded', 'The maximum number of objects allowed has been reached.', `/${bucket}/${key}`));
         }
 
-        // TODO: Implement multipart uploads for files larger than MAX_FILE_SIZE_MB.
-        const etag = bodySize > 0 
-            ? crypto.createHash('md5').update(bodyBuffer).digest('hex') 
+        const etag = bodySize > 0
+            ? crypto.createHash('md5').update(bodyBuffer).digest('hex')
             : 'd41d8cd98f00b204e9800998ecf8427e'; // MD5 for empty content
         const contentType = req.headers['content-type'] || 'binary/octet-stream';
         const lastModified = new Date().toISOString();
-        let dataStorageValue; 
+        let dataStorageValue;
+        const previousObject = db.preparedStatements.get.get(key);
 
         if (STORAGE_MODE === 'PHYSICAL_FILE') {
-            const absoluteStorageRoot = path.resolve(FILE_STORAGE_ROOT);
-            const bucketStoragePath = path.join(absoluteStorageRoot, bucket);
-            const filePath = path.join(bucketStoragePath, key);
-            
+            const filePath = newObjectPath(bucket);
+
             await fs.mkdir(path.dirname(filePath), { recursive: true });
             await fs.writeFile(filePath, bodyBuffer);
 
-            dataStorageValue = filePath; 
+            dataStorageValue = filePath;
 
         } else {
             // BASE64 SQLITE MODE (Default)
             dataStorageValue = bodyBuffer ? bodyBuffer.toString('base64') : '';
         }
-        
+
         // Update Metadata in DB (Synchronous)
-        db.preparedStatements.put.run(key, `"${etag}"`, bodySize, contentType, lastModified, dataStorageValue);
+        try {
+            db.preparedStatements.put.run(key, `"${etag}"`, bodySize, contentType, lastModified, dataStorageValue);
+        } catch (error) {
+            if (STORAGE_MODE === 'PHYSICAL_FILE') await fs.unlink(dataStorageValue).catch(() => {});
+            throw error;
+        }
+        if (STORAGE_MODE === 'PHYSICAL_FILE' && previousObject) {
+            await fs.unlink(previousObject.data_base64).catch(error => console.warn('File cleanup:', error.message));
+        }
 
         res.set('ETag', `"${etag}"`);
         res.set('x-amz-id-2', crypto.randomUUID());
@@ -598,7 +607,6 @@ async function handleGetObject(req, res) {
             return res.status(404).type('application/xml').send(createS3Error('NoSuchKey', 'The specified key does not exist.', `/${bucket}/${key}`));
         }
 
-        // TODO: Support `Range` header for partial content downloads.
         let objectBuffer;
 
         if (STORAGE_MODE === 'PHYSICAL_FILE') {
@@ -611,13 +619,32 @@ async function handleGetObject(req, res) {
         }
 
         // Send Response with S3 Headers
-        res.set('Content-Type', object.contentType);
+        res.setHeader('Content-Type', object.contentType);
         res.set('Content-Length', object.size);
         res.set('ETag', object.etag);
         res.set('Last-Modified', new Date(object.lastModified).toUTCString());
         res.set('x-amz-id-2', crypto.randomUUID());
         res.set('x-amz-request-id', crypto.randomUUID());
-        
+
+        res.set('Accept-Ranges', 'bytes');
+        if (req.headers?.range) {
+            const match = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range);
+            let start = match && match[1] ? Number(match[1]) : 0;
+            let end = match && match[2] ? Number(match[2]) : object.size - 1;
+            if (match && !match[1] && match[2]) {
+                start = Math.max(0, object.size - Number(match[2]));
+                end = object.size - 1;
+            }
+            end = Math.min(end, object.size - 1);
+            if (!match || (!match[1] && !match[2]) || start > end || start >= object.size) {
+                res.set('Content-Range', `bytes */${object.size}`);
+                res.removeHeader('Content-Length');
+                return res.status(416).type('application/xml').send(createS3Error('InvalidRange', 'The requested range is not satisfiable.', req.path));
+            }
+            res.set('Content-Range', `bytes ${start}-${end}/${object.size}`);
+            res.set('Content-Length', end - start + 1);
+            return res.status(206).send(objectBuffer.subarray(start, end + 1));
+        }
         res.status(200).send(objectBuffer);
 
     } catch (error) {
@@ -643,13 +670,13 @@ async function handleHeadObject(req, res) {
         }
 
         // Send Response with S3 Headers (no Body)
-        res.set('Content-Type', object.contentType);
+        res.setHeader('Content-Type', object.contentType);
         res.set('Content-Length', object.size);
         res.set('ETag', object.etag);
         res.set('Last-Modified', new Date(object.lastModified).toUTCString());
         res.set('x-amz-id-2', crypto.randomUUID());
         res.set('x-amz-request-id', crypto.randomUUID());
-        
+
         res.status(200).send();
 
     } catch (error) {
@@ -668,12 +695,12 @@ async function handleDeleteObject(req, res) {
     try {
         const dbPath = path.join(path.resolve(DB_ROOT), `${bucket}_metadata.db`);
         if (!await fs.access(dbPath).then(() => true).catch(() => false)) {
-            return res.status(204).end(); // S3 returns 204 even if the bucket doesn't exist
+            return res.status(404).type('application/xml').send(createS3Error('NoSuchBucket', 'The specified bucket does not exist.', `/${bucket}`));
         }
 
         const db = getDB(bucket); // Synchronous
         const deletePromises = [];
-        
+
         // --- PHYSICAL_FILE CLEANUP ---
         if (STORAGE_MODE === 'PHYSICAL_FILE') {
             const object = db.prepare(`SELECT data_base64 FROM Objects WHERE key = ?`).get(key);
@@ -707,7 +734,7 @@ async function handleDeleteObject(req, res) {
  */
 async function handleAdminPage(req, res) {
     const adminFilePath = path.join(__dirname, 's3lite_admin.html');
-    
+
     try {
         // Serve the HTML file from the disk
         const htmlContent = await fs.readFile(adminFilePath, 'utf8');
@@ -729,198 +756,96 @@ async function handleAdminPage(req, res) {
  * It simulates a rename by performing a COPY followed by a DELETE.
  */
 async function handleRenameObject(req, res) {
-    const { bucket, sourceKey, destinationKey } = req.body;
-
-    if (!bucket || !sourceKey || !destinationKey) {
-        return res.status(400).json({ error: 'Missing bucket, sourceKey, or destinationKey in request body.' });
-    }
-
-    try {
-        const db = getDB(bucket);
-        if (!db) {
-            return res.status(404).json({ error: 'The specified bucket does not exist.' });
-        }
-
-        // Prevent renaming to the same key
-        if (sourceKey === destinationKey) {
-            return res.status(400).json({ error: 'Source and destination keys cannot be the same.' });
-        }
-
-        const isFolderRename = sourceKey.endsWith('/');
-
-        if (isFolderRename) {
-            // TODO: Add transactional integrity for folder renames. If one file fails, the whole operation should roll back.
-            // --- FOLDER RENAME LOGIC ---
-            if (!destinationKey.endsWith('/')) {
-                return res.status(400).json({ error: 'Destination key for a folder must end with /' });
-            }
-
-            const listObjectsStatement = db.prepare(`SELECT * FROM Objects WHERE key LIKE ?`);
-            const objectsToMove = listObjectsStatement.all(`${sourceKey}%`);
-
-            if (objectsToMove.length === 0) {
-                // If the folder "object" itself exists (e.g. an empty folder placeholder), move it.
-                const folderObject = db.preparedStatements.get.get(sourceKey);
-                if (folderObject) objectsToMove.push(folderObject);
-            }
-
-            const movePromises = objectsToMove.map(async (obj) => {
-                const newKey = obj.key.replace(sourceKey, destinationKey);
-                await performCopyAndDelete(db, bucket, obj.key, newKey);
-            });
-
-            await Promise.all(movePromises);
-
-        } else {
-            // --- SINGLE FILE RENAME LOGIC ---
-            await performCopyAndDelete(db, bucket, sourceKey, destinationKey);
-        }
-
-        res.status(200).json({ message: `Successfully renamed '${sourceKey}' to '${destinationKey}'.` });
-
-    } catch (error) {
-        console.error(`[Handler Error] Rename Object ${bucket}/${sourceKey}:`, error);
-        res.status(500).json({ error: 'Internal server error during rename operation.', details: error.message });
-    }
+    const { bucket, sourceKey, destinationKey } = req.body || {};
+    return runBatch(bucket, 'move', [{ sourceKey, destinationKey }], res);
 }
 
-/**
- * Handles batch operations like copy and move.
- * This is a custom, non-S3-standard API endpoint used by the admin GUI
- * for "cut/paste" and "copy/paste" functionality.
- */
 async function handleBatchOperation(req, res) {
-    const { bucket, action, operations } = req.body;
+    const { bucket, action, operations } = req.body || {};
+    return runBatch(bucket, action, operations, res);
+}
 
-    if (!bucket || !action || !Array.isArray(operations)) {
-        return res.status(400).json({ error: 'Missing bucket, action, or operations in request body.' });
+async function runBatch(bucket, action, operations, res) {
+    if (!validBucket(bucket) || !['copy', 'move'].includes(action) || !Array.isArray(operations)
+        || operations.length === 0 || operations.some(op => !op || !validKey(op.sourceKey) || !validKey(op.destinationKey)
+            || op.sourceKey === op.destinationKey
+            || (op.sourceKey.endsWith('/') && (!op.destinationKey.endsWith('/') || op.destinationKey.startsWith(op.sourceKey))))) {
+        return res.status(400).json({ error: 'Invalid bucket, action, source or destination.' });
     }
-
+    const db = getDB(bucket);
+    if (!db) return res.status(404).json({ error: 'The specified bucket does not exist.' });
+    const staged = [];
     try {
-        const db = getDB(bucket);
-        if (!db) {
-            return res.status(404).json({ error: 'The specified bucket does not exist.' });
-        }
-
-        const allPromises = [];
-
-        // TODO: Add transactional integrity. If one operation fails, others should be rolled back.
-        for (const op of operations) {
-            const { sourceKey, destinationKey } = op;
-            if (!sourceKey || !destinationKey) continue;
-
-            const isFolder = sourceKey.endsWith('/');
-
-            if (isFolder) {
-                // Find all objects under the source prefix
-                const objectsToProcess = db.prepare(`SELECT * FROM Objects WHERE key LIKE ?`).all(`${sourceKey}%`);
-                if (objectsToProcess.length === 0) {
-                    const folderObject = db.preparedStatements.get.get(sourceKey);
-                    if (folderObject) objectsToProcess.push(folderObject);
+        // Snapshot all sources before changing any key; validate the whole batch first.
+        const plan = [];
+        const destinations = new Set();
+        const sources = new Set();
+        for (const { sourceKey, destinationKey } of operations) {
+            const objects = sourceKey.endsWith('/')
+                ? db.prepare('SELECT * FROM Objects WHERE substr(key, 1, length(?)) = ?').all(sourceKey, sourceKey)
+                : [db.preparedStatements.get.get(sourceKey)].filter(Boolean);
+            if (!objects.length) return res.status(404).json({ error: `Source '${sourceKey}' not found.` });
+            for (const obj of objects) {
+                const key = destinationKey + obj.key.slice(sourceKey.length);
+                if (!validKey(key) || destinations.has(key) || sources.has(obj.key)) {
+                    return res.status(400).json({ error: 'Overlapping operations or invalid destination.' });
                 }
-
-                for (const obj of objectsToProcess) {
-                    const newKey = obj.key.replace(sourceKey, destinationKey);
-                    if (action === 'move') {
-                        allPromises.push(performCopyAndDelete(db, bucket, obj.key, newKey));
-                    } else { // copy
-                        allPromises.push(performCopy(db, bucket, obj.key, newKey));
-                    }
-                }
-            } else {
-                // Single file operation
-                if (action === 'move') {
-                    allPromises.push(performCopyAndDelete(db, bucket, sourceKey, destinationKey));
-                } else { // copy
-                    allPromises.push(performCopy(db, sourceKey, destinationKey));
-                }
+                destinations.add(key);
+                sources.add(obj.key);
+                plan.push({ obj, key });
             }
         }
-
-        await Promise.all(allPromises);
-
-        res.status(200).json({ message: `Successfully performed ${action} on ${operations.length} items.` });
-
+        if ([...destinations].some(key => sources.has(key))) {
+            return res.status(400).json({ error: 'Destinations must not overlap source keys.' });
+        }
+        const count = db.prepare('SELECT COUNT(*) as count FROM Objects').get().count;
+        const added = plan.filter(item => !db.preparedStatements.get.get(item.key)).length;
+        if (count + added - (action === 'move' ? sources.size : 0) > MAX_OBJECT_COUNT) {
+            return res.status(409).json({ error: 'Maximum object count exceeded.' });
+        }
+        for (const item of plan) {
+            item.storage = item.obj.data_base64;
+            if (STORAGE_MODE === 'PHYSICAL_FILE') {
+                item.storage = newObjectPath(bucket);
+                await fs.mkdir(path.dirname(item.storage), { recursive: true });
+                staged.push(item.storage);
+                await fs.copyFile(item.obj.data_base64, item.storage);
+            }
+        }
+        const obsolete = [];
+        db.transaction(() => {
+            for (const { obj, key, storage } of plan) {
+                const previous = db.preparedStatements.get.get(key);
+                if (previous) obsolete.push(previous.data_base64);
+                db.preparedStatements.put.run(key, obj.etag, obj.size, obj.contentType, new Date().toISOString(), storage);
+                if (action === 'move') {
+                    db.preparedStatements.delete.run(obj.key);
+                    obsolete.push(obj.data_base64);
+                }
+            }
+        })();
+        staged.length = 0;
+        if (STORAGE_MODE === 'PHYSICAL_FILE') {
+            await Promise.all(obsolete.map(file => fs.unlink(file).catch(error => console.warn('File cleanup:', error.message))));
+        }
+        res.status(200).json({ message: `Successfully performed ${action} on ${plan.length} objects.` });
     } catch (error) {
-        console.error(`[Handler Error] Batch Operation (${action}) on bucket ${bucket}:`, error);
-        res.status(500).json({ error: 'Internal server error during batch operation.', details: error.message });
+        await Promise.all(staged.map(file => fs.unlink(file).catch(() => {})));
+        console.error('Batch operation:', error);
+        res.status(500).json({ error: 'Failed to perform batch operation.' });
     }
 }
-
-/**
- * Helper to perform the actual copy and delete operations for a single object (a "move").
- * This is the atomic unit for rename and move batch operations.
- */
-async function performCopyAndDelete(db, bucket, sourceKey, destinationKey) {
-    const sourceObject = db.preparedStatements.get.get(sourceKey);
-    if (!sourceObject) {
-        throw new Error(`Source key '${sourceKey}' not found.`);
-    }
-
-    let newStorageValue = sourceObject.data_base64;
-    if (STORAGE_MODE === 'PHYSICAL_FILE') {
-        const newFilePath = path.join(path.resolve(FILE_STORAGE_ROOT), bucket, destinationKey);
-        await fs.mkdir(path.dirname(newFilePath), { recursive: true });
-        await fs.copyFile(sourceObject.data_base64, newFilePath);
-        newStorageValue = newFilePath;
-    }
-
-    db.transaction(() => {
-        db.preparedStatements.put.run(destinationKey, sourceObject.etag, sourceObject.size, sourceObject.contentType, new Date().toISOString(), newStorageValue);
-        db.preparedStatements.delete.run(sourceKey);
-    })();
-
-    if (STORAGE_MODE === 'PHYSICAL_FILE') {
-        await fs.unlink(sourceObject.data_base64).catch(e => {
-            if (e.code !== 'ENOENT') console.warn(`[Storage] Warning: Failed to delete old physical file for key ${sourceKey}:`, e.message);
-        });
-    }
-}
-
-/**
- * Helper to perform a copy operation for a single object (without deleting the source).
- * This is the atomic unit for copy batch operations.
- */
-async function performCopy(db, bucket, sourceKey, destinationKey) {
-    const sourceObject = db.preparedStatements.get.get(sourceKey);
-    if (!sourceObject) {
-        throw new Error(`Source key '${sourceKey}' not found.`);
-    }
-
-    let newStorageValue = sourceObject.data_base64;
-    if (STORAGE_MODE === 'PHYSICAL_FILE') {
-        const newFilePath = path.join(path.resolve(FILE_STORAGE_ROOT), bucket, destinationKey);
-        await fs.mkdir(path.dirname(newFilePath), { recursive: true });
-        await fs.copyFile(sourceObject.data_base64, newFilePath);
-        newStorageValue = newFilePath;
-    }
-
-    // Only insert, don't delete source
-    db.preparedStatements.put.run(destinationKey, sourceObject.etag, sourceObject.size, sourceObject.contentType, new Date().toISOString(), newStorageValue);
-}
-
 
 // --- EXPRESS APPLICATION SETUP ---
 const app = express();
 
-// Body Parser for S3 PUT (must be before the path resolver to get raw buffer)
-// Enforce configured Max File Size
-app.use(express.raw({ 
-    type: '*/*',
-    limit: `${MAX_FILE_SIZE_MB}mb` 
-})); 
-
-// JSON Body Parser for custom admin routes
-app.use(express.json({ limit: '1mb' }));
-
-// --- Management GUI & Custom API Routes ---
+app.disable('x-powered-by');
+app.get('/_health', (req, res) => res.json({ status: 'ok' }));
 app.get('/_admin', handleAdminPage);
-app.post('/_rename', handleRenameObject); // Custom endpoint for renaming
-app.post('/_batch', handleBatchOperation); // Custom endpoint for copy/move
-
-// TODO: Add a logging middleware (like morgan) to log all incoming S3 API requests.
-// --- S3 API Middleware & Routing ---
 app.use(authMiddleware);
+app.post('/_rename', express.json({ limit: '1mb' }), handleRenameObject);
+app.post('/_batch', express.json({ limit: '1mb' }), handleBatchOperation);
+app.use(express.raw({ type: () => true, limit: `${MAX_FILE_SIZE_MB}mb` }));
 
 // 2. Path Resolution Middleware (extracts bucket/key)
 app.use(s3PathResolver);
@@ -931,16 +856,16 @@ app.use(s3PathResolver);
 app.get('/', handleListBuckets);
 
 // Bucket operations
+app.head('/:bucket', handleHeadBucket);
 app.get('/:bucket', handleListObjects);
 app.put('/:bucket', handleCreateBucket);
 app.delete('/:bucket', handleDeleteBucket);
-app.head('/:bucket', handleHeadBucket);
 
 // Object operations
-app.get('/:bucket/:key(*)', handleGetObject);
-app.put('/:bucket/:key(*)', handlePutObject);
-app.head('/:bucket/:key(*)', handleHeadObject);
-app.delete('/:bucket/:key(*)', handleDeleteObject);
+app.head(/^\/([^/]+)\/(.+)$/, handleHeadObject);
+app.get(/^\/([^/]+)\/(.+)$/, handleGetObject);
+app.put(/^\/([^/]+)\/(.+)$/, handlePutObject);
+app.delete(/^\/([^/]+)\/(.+)$/, handleDeleteObject);
 
 
 // Error Handling (404 for unmatched routes)
@@ -948,55 +873,38 @@ app.use((req, res) => {
     res.status(404).type('application/xml').send(createS3Error('NoSuchKey', 'The specified key/resource does not exist.', req.path));
 });
 
-// Start Server
-const server = app.listen(PORT, async () => {
-    // Initialize Template DB before logging server info
+// Return protocol errors as XML, including parser and URI failures.
+app.use((error, req, res, next) => {
+    if (res.headersSent) return next(error);
+    const tooLarge = error.type === 'entity.too.large';
+    const status = tooLarge ? 413 : (error.status || 500);
+    res.status(status).type('application/xml').send(createS3Error(
+        tooLarge ? 'EntityTooLarge' : status === 400 ? 'InvalidRequest' : 'InternalError',
+        tooLarge ? 'Object exceeds configured size limit.' : 'Unable to process request.', req.path));
+});
+
+async function startServer(port = PORT, host = process.env.HOST || '0.0.0.0') {
     await initializeTemplateDB();
-    if (STORAGE_MODE === 'PHYSICAL_FILE') {
-        await fs.mkdir(path.resolve(FILE_STORAGE_ROOT), { recursive: true });
-    }
-
-    // --- Stylish Server Startup Log ---
-    const boxWidth = 65;
-    const hline = '─'.repeat(boxWidth);
-    const bold = (text) => `\x1b[1m${text}\x1b[0m`;
-    const green = (text) => `\x1b[32m${text}\x1b[0m`;
-    const cyan = (text) => `\x1b[36m${text}\x1b[0m`;
-    const yellow = (text) => `\x1b[33m${text}\x1b[0m`;
-    const grey = (text) => `\x1b[90m${text}\x1b[0m`;
-
-    const printLine = (text = '') => {
-        const padding = boxWidth - text.replace(/\x1b\[[0-9;]*m/g, '').length - 1;
-        console.log(`│ ${text}${' '.repeat(padding > 0 ? padding : 0)}│`);
-    };
-
-    console.log(grey(`\n┌${hline}┐`));
-    printLine();
-    printLine(`  ${bold(green('🚀 S3Lite Server is running!'))}`);
-    printLine();
-    printLine(`  - ${bold('Listening on:')}   ${cyan(`http://localhost:${PORT}`)}`);
-    printLine(`  - ${bold('Admin GUI:')}      ${cyan(`http://localhost:${PORT}/_admin`)}`);
-    printLine();
-    console.log(grey(`├${hline}┤`));
-    printLine(`  ${bold('Configuration:')}`);
-    printLine(`  - Storage Mode:      ${yellow(STORAGE_MODE)}`);
-    printLine(`  - DB Root:           ${yellow(DB_ROOT)}`);
-    if (STORAGE_MODE === 'PHYSICAL_FILE') {
-        printLine(`  - File Storage Root: ${yellow(FILE_STORAGE_ROOT)}`);
-    }
-    printLine(`  - Max File Size:     ${yellow(`${MAX_FILE_SIZE_MB} MB`)}`);
-    printLine(`  - Max Objects:       ${yellow(MAX_OBJECT_COUNT)}`);
-    printLine();
-    console.log(grey(`└${hline}┘\n`));
-    // TODO: Implement bucket policies for more granular access control.
-});
-
-// Graceful Shutdown
-process.on('SIGINT', () => {
-    console.log('\n[Server] Received SIGINT signal. Shutting down gracefully...');
-    server.close(() => {
-        closeDBConnections();
-        console.log('[Server] Server shut down.');
-        process.exit(0);
+    if (STORAGE_MODE === 'PHYSICAL_FILE') await fs.mkdir(path.resolve(FILE_STORAGE_ROOT), { recursive: true });
+    return new Promise((resolve, reject) => {
+        const server = app.listen(port, host, error => error ? reject(error) : resolve(server));
+        server.once('error', reject);
     });
-});
+}
+
+if (require.main === module) {
+    startServer().then(server => {
+        console.log(`S3Lite listening on port ${server.address().port} (${STORAGE_MODE})`);
+        console.log(`Admin: http://localhost:${server.address().port}/_admin`);
+        const shutdown = () => {
+            server.close(() => { closeDBConnections(); });
+        };
+        process.once('SIGINT', shutdown);
+        process.once('SIGTERM', shutdown);
+    }).catch(error => {
+        console.error('Failed to start S3Lite:', error.message);
+        process.exitCode = 1;
+    });
+}
+
+module.exports = { app, startServer, closeDBConnections, handleCreateBucket, handlePutObject, handleGetObject, handleDeleteBucket };

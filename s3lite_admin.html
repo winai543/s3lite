@@ -1,931 +1,3151 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>S3Lite Admin Dashboard</title>
-    <script src="https://cdn.tailwindcss.com"></script>
-    <script>
-        // Use crypto for UUID generation in the browser, which is used for S3 headers
-        const crypto = window.crypto;
-    </script>
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="light" />
+    <title>S3Lite · Object Storage Manager</title>
     <style>
-        body { background-color: #f3f4f6; }
-        .dark body { background-color: #1f2937; color: #f3f4f6; }
-        .admin-table th, .admin-table td { padding: 8px 12px; border-bottom: 1px solid #e5e7eb; }
-        .dark .admin-table th, .dark .admin-table td { border-bottom: 1px solid #374151; }
-        /* Make table header sticky inside the scrollable container */
-        #objectTable thead { position: sticky; top: 48px; /* Adjust based on action bar height */ z-index: 10; }
-        .selected-bucket {
-            background-color: #c7d2fe !important; /* Indigo 200 */
-            color: #1e3a8a !important; /* Dark Blue Text */
-            font-weight: 600;
+      :root {
+        --bg: #f6f7f9;
+        --paper: #fff;
+        --ink: #192637;
+        --muted: #718096;
+        --line: #e8edf2;
+        --green: #087f69;
+        --green-light: #e9f6f1;
+        --nav: #172b36;
+        --red: #bd3545;
+        --shadow: 0 16px 48px #142b3612;
+        font-family:
+          Inter,
+          "Noto Sans Thai",
+          -apple-system,
+          BlinkMacSystemFont,
+          "Segoe UI",
+          Tahoma,
+          sans-serif;
+        color: var(--ink);
+        background: var(--bg);
+        font-size: 14px;
+        line-height: 1.6;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      span[data-icon] {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+      }
+      body {
+        margin: 0;
+      }
+      button,
+      input,
+      select {
+        font: inherit;
+      }
+      button {
+        cursor: pointer;
+      }
+      button:disabled {
+        cursor: not-allowed;
+        opacity: 0.42;
+      }
+      button,
+      input,
+      select {
+        outline-offset: 3px;
+      }
+      button:focus-visible,
+      input:focus-visible,
+      select:focus-visible,
+      a:focus-visible {
+        outline: 3px solid #48b49b;
+      }
+      button {
+        color: inherit;
+      }
+      svg {
+        width: 19px;
+        height: 19px;
+        flex: none;
+        stroke: currentColor;
+        fill: none;
+        stroke-width: 1.7;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+      }
+      button svg {
+        pointer-events: none;
+      }
+      h1,
+      h2,
+      h3,
+      p {
+        margin: 0;
+      }
+      button {
+        border: 0;
+      }
+      button:not(:disabled),
+      input,
+      select {
+        transition:
+          background 0.15s,
+          border-color 0.15s,
+          box-shadow 0.15s;
+      }
+      small {
+        font-size: 12px;
+      }
+      code {
+        font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+        overflow-wrap: anywhere;
+      }
+      .muted {
+        color: var(--muted);
+      }
+      .hidden,
+      [hidden] {
+        display: none !important;
+      }
+      .icon-btn {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        background: transparent;
+        border: 1px solid transparent;
+        width: 34px;
+        height: 34px;
+        border-radius: 8px;
+        flex: none;
+      }
+      .icon-btn:hover:not(:disabled) {
+        background: #edf2f5;
+      }
+      .btn {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 8px;
+        min-height: 39px;
+        padding: 8px 14px;
+        background: white;
+        border: 1px solid #dce4ea;
+        border-radius: 8px;
+        font-size: 13px;
+        font-weight: 550;
+        white-space: nowrap;
+      }
+      .btn:hover:not(:disabled) {
+        background: #f1f5f7;
+        border-color: #becbd5;
+      }
+      .btn.primary {
+        background: var(--green);
+        color: white;
+        border-color: var(--green);
+      }
+      .btn.primary:hover:not(:disabled) {
+        background: #056954;
+      }
+      .btn.danger {
+        color: var(--red);
+        border-color: #f0cbd1;
+        background: #fff6f7;
+      }
+      .btn.danger:hover:not(:disabled) {
+        background: #ffe9ed;
+      }
+      .btn.quiet {
+        background: transparent;
+        border-color: transparent;
+      }
+      .eyebrow {
+        font-size: 10px;
+        letter-spacing: 1.8px;
+        text-transform: uppercase;
+        font-weight: 700;
+      }
+      .app {
+        display: grid;
+        grid-template-columns: 248px minmax(0, 1fr);
+        min-height: 100vh;
+      }
+      .sidebar {
+        background: var(--nav);
+        color: #dbe7ed;
+        display: flex;
+        flex-direction: column;
+        padding: 30px 18px 20px;
+        position: sticky;
+        top: 0;
+        height: 100vh;
+      }
+      .brand {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        padding: 0 10px;
+      }
+      .brand-mark {
+        width: 37px;
+        height: 40px;
+        border-radius: 11px;
+        display: grid;
+        place-items: center;
+        background: #37c6a5;
+        color: #132c35;
+      }
+      .brand-mark svg {
+        width: 24px;
+        height: 24px;
+      }
+      .brand-name {
+        font-size: 23px;
+        font-weight: 750;
+        letter-spacing: -1px;
+        color: white;
+      }
+      .brand-sub {
+        font-size: 10px;
+        color: #89a4b1;
+        letter-spacing: 1.4px;
+      }
+      .nav-caption {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 32px 10px 10px;
+        font-size: 11px;
+        letter-spacing: 1px;
+        color: #93acb9;
+      }
+      .count {
+        font-size: 11px;
+        border-radius: 6px;
+        background: #2b414d;
+        padding: 1px 7px;
+        color: #c3d3dd;
+      }
+      .sidebar .icon-btn:hover:not(:disabled) {
+        background: #2b414d;
+      }
+      .sidebar-search {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        margin: 0 6px 12px;
+        padding: 8px 10px;
+        border: 1px solid #38505c;
+        border-radius: 8px;
+        color: #8ca6b3;
+      }
+      .sidebar-search input {
+        width: 100%;
+        min-width: 0;
+        border: 0;
+        background: none;
+        color: #edf6fa;
+        font-size: 12px;
+        outline: none;
+      }
+      .sidebar-search input::placeholder {
+        color: #8ca6b3;
+      }
+      .bucket-list {
+        list-style: none;
+        padding: 0;
+        margin: 0;
+        overflow: auto;
+        flex: 1;
+        min-height: 60px;
+      }
+      .bucket-button {
+        display: flex;
+        width: 100%;
+        align-items: center;
+        text-align: left;
+        gap: 10px;
+        padding: 11px 12px;
+        background: none;
+        color: #b8cbd5;
+        border-radius: 8px;
+        margin-bottom: 4px;
+      }
+      .bucket-button span {
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        flex: 1;
+        font-size: 13px;
+      }
+      .bucket-button:hover:not(:disabled) {
+        background: #233d49;
+      }
+      .bucket-button.active {
+        color: #80e6c9;
+        background: #244a4c;
+      }
+      .bucket-button.active:after {
+        content: "";
+        width: 6px;
+        height: 6px;
+        border-radius: 50%;
+        background: #67d9b9;
+      }
+      .sidebar-empty {
+        padding: 18px 10px;
+        color: #a0b4bf;
+        font-size: 12px;
+      }
+      .sidebar-create {
+        margin: 12px 6px 24px;
+        background: transparent;
+        border: 1px dashed #4d6773;
+        color: #bed5df;
+      }
+      .sidebar-create:hover:not(:disabled) {
+        background: #233d49;
+        border-color: #85a2b0;
+      }
+      .sidebar-bottom {
+        border-top: 1px solid #304650;
+        padding: 18px 10px 0;
+      }
+      .connection {
+        display: flex;
+        align-items: center;
+        gap: 7px;
+        font-size: 11px;
+        color: #a7beca;
+      }
+      .dot {
+        width: 6px;
+        height: 6px;
+        border-radius: 50%;
+        background: #68d4ae;
+      }
+      .connection.bad .dot {
+        background: #ef8c8c;
+      }
+      .endpoint {
+        display: block;
+        color: #6f909f;
+        font-size: 10px;
+        margin: 5px 0 12px;
+        word-break: break-all;
+      }
+      .settings-button {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        background: none;
+        padding: 0;
+        color: #bbd0da;
+        font-size: 12px;
+      }
+      .settings-button:hover {
+        color: white;
+      }
+      .main {
+        padding: 34px 40px;
+        min-width: 0;
+        max-width: 1680px;
+        width: 100%;
+        margin: auto;
+      }
+      .topbar {
+        display: flex;
+        justify-content: space-between;
+        gap: 16px;
+        align-items: center;
+        margin-bottom: 30px;
+      }
+      .topbar .eyebrow {
+        color: var(--green);
+        margin-bottom: 4px;
+      }
+      .topbar h1 {
+        font-size: 27px;
+        line-height: 1.4;
+        letter-spacing: -0.7px;
+      }
+      .topbar p {
+        font-size: 12px;
+        color: var(--muted);
+        margin-top: 5px;
+      }
+      .local-badge {
+        background: white;
+        border: 1px solid var(--line);
+        border-radius: 24px;
+        padding: 6px 12px;
+        font-size: 11px;
+        color: #677b89;
+        display: flex;
+        align-items: center;
+        gap: 7px;
+      }
+      .local-badge svg {
+        width: 14px;
+        height: 14px;
+      }
+      .overview {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 16px;
+        margin-bottom: 28px;
+      }
+      .metric {
+        background: white;
+        border: 1px solid var(--line);
+        border-radius: 12px;
+        padding: 19px 21px;
+        display: flex;
+        align-items: center;
+        gap: 15px;
+      }
+      .metric-icon {
+        width: 42px;
+        height: 42px;
+        border-radius: 11px;
+        display: grid;
+        place-items: center;
+        background: #f0f5f7;
+        color: #6d8491;
+      }
+      .metric:first-child .metric-icon {
+        background: var(--green-light);
+        color: var(--green);
+      }
+      .metric-label {
+        font-size: 11px;
+        color: var(--muted);
+      }
+      .metric-value {
+        font-size: 23px;
+        line-height: 1.4;
+        font-weight: 650;
+        letter-spacing: -0.6px;
+        margin-top: 2px;
+      }
+      .workspace {
+        background: white;
+        border: 1px solid var(--line);
+        border-radius: 13px;
+        box-shadow: 0 3px 15px #21354203;
+        overflow: hidden;
+        position: relative;
+      }
+      .workspace-head {
+        padding: 22px 24px 17px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 15px;
+      }
+      .workspace-title {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        min-width: 0;
+      }
+      .workspace-title > svg {
+        color: var(--green);
+        width: 22px;
+        height: 22px;
+      }
+      .workspace-title h2 {
+        font-size: 17px;
+        font-weight: 650;
+        overflow-wrap: anywhere;
+      }
+      .workspace-title small {
+        display: block;
+        color: var(--muted);
+        font-size: 11px;
+      }
+      .head-actions {
+        display: flex;
+        gap: 8px;
+        flex: none;
+      }
+      .pathbar {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        padding: 0 24px 17px;
+        min-height: 40px;
+      }
+      .breadcrumbs {
+        display: flex;
+        gap: 3px;
+        align-items: center;
+        flex-wrap: wrap;
+        min-width: 0;
+      }
+      .breadcrumbs button {
+        background: none;
+        padding: 3px 6px;
+        border-radius: 4px;
+        color: var(--muted);
+        font-size: 12px;
+        overflow-wrap: anywhere;
+        text-align: left;
+      }
+      .breadcrumbs button:hover:not(:disabled) {
+        background: #f0f5f7;
+        color: var(--green);
+      }
+      .breadcrumbs button:last-child {
+        color: var(--ink);
+        font-weight: 600;
+      }
+      .breadcrumbs .sep {
+        color: #bac6ce;
+        font-size: 12px;
+      }
+      .toolbar {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 14px;
+        padding: 14px 24px;
+        background: #fafbfc;
+        border-block: 1px solid var(--line);
+      }
+      .search {
+        display: flex;
+        align-items: center;
+        gap: 9px;
+        color: #8898a6;
+        min-width: 100px;
+        flex: 1;
+        max-width: 420px;
+      }
+      .search input {
+        width: 100%;
+        min-width: 0;
+        background: none;
+        border: 0;
+        font-size: 12px;
+        padding: 5px;
+        color: var(--ink);
+      }
+      .search input::placeholder {
+        color: #8b99a7;
+      }
+      .sort {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        color: var(--muted);
+        font-size: 11px;
+      }
+      .sort select {
+        background: white;
+        border: 1px solid var(--line);
+        border-radius: 6px;
+        padding: 6px 24px 6px 9px;
+        font-size: 12px;
+        color: #526675;
+        max-width: 190px;
+      }
+      .selection-bar {
+        display: flex;
+        align-items: center;
+        gap: 4px;
+        flex-wrap: wrap;
+        padding: 9px 20px;
+        background: var(--green-light);
+        border-bottom: 1px solid #d5eadf;
+        min-height: 52px;
+      }
+      .selection-bar .btn {
+        background: transparent;
+        border-color: transparent;
+        min-height: 31px;
+        padding: 5px 9px;
+        font-size: 12px;
+      }
+      .selection-bar .btn:hover:not(:disabled) {
+        background: #d7eee4;
+      }
+      .selection-count {
+        color: var(--green);
+        font-size: 12px;
+        font-weight: 600;
+        margin-right: auto;
+        padding: 0 6px;
+      }
+      .selection-bar svg {
+        width: 16px;
+        height: 16px;
+      }
+      .table-wrap {
+        overflow: auto;
+        min-height: 290px;
+        max-height: calc(100vh - 430px);
+      }
+      table {
+        border-collapse: collapse;
+        width: 100%;
+        text-align: left;
+        white-space: nowrap;
+      }
+      th {
+        font-size: 10px;
+        font-weight: 600;
+        letter-spacing: 0.5px;
+        color: #81919e;
+        background: #fff;
+        padding: 13px 16px;
+        border-bottom: 1px solid var(--line);
+        position: sticky;
+        top: 0;
+        z-index: 1;
+      }
+      td {
+        padding: 14px 16px;
+        border-bottom: 1px solid #eef2f5;
+        font-size: 12px;
+        color: #657786;
+      }
+      th:first-child,
+      td:first-child {
+        padding-left: 24px;
+        width: 45px;
+        padding-right: 4px;
+      }
+      th:last-child,
+      td:last-child {
+        padding-right: 24px;
+        text-align: right;
+      }
+      tr:last-child td {
+        border-bottom: 0;
+      }
+      tbody tr:hover {
+        background: #fafcfc;
+      }
+      tbody tr.selected {
+        background: #f0faf6;
+      }
+      input[type="checkbox"] {
+        width: 15px;
+        height: 15px;
+        accent-color: var(--green);
+        cursor: pointer;
+        vertical-align: middle;
+      }
+      .file-name {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        max-width: 440px;
+        color: var(--ink);
+      }
+      .file-type {
+        width: 35px;
+        height: 39px;
+        border-radius: 7px;
+        display: grid;
+        place-items: center;
+        flex: none;
+        background: #edf3f9;
+        color: #6487ac;
+      }
+      .file-type.folder {
+        color: #bd9241;
+        background: #fcf5e7;
+      }
+      .file-type.image {
+        background: #eeeffb;
+        color: #8c7db4;
+      }
+      .file-type.code {
+        background: #e9f5f1;
+        color: #4b9a83;
+      }
+      .file-type.pdf {
+        background: #fbeeed;
+        color: #cc7d74;
+      }
+      .file-type svg {
+        width: 19px;
+        height: 19px;
+      }
+      .file-name button {
+        display: block;
+        text-align: left;
+        background: none;
+        padding: 0;
+        color: var(--ink);
+        font-size: 12px;
+        max-width: 350px;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        font-weight: 550;
+      }
+      .file-name button:hover {
+        color: var(--green);
+        text-decoration: underline;
+      }
+      .file-name small {
+        color: #97a3ad;
+        font-size: 10px;
+      }
+      .row-actions {
+        display: flex;
+        justify-content: flex-end;
+        gap: 2px;
+      }
+      .row-actions .icon-btn {
+        width: 29px;
+        height: 29px;
+        color: #8495a2;
+      }
+      .row-actions .icon-btn svg {
+        width: 16px;
+        height: 16px;
+      }
+      .row-actions .icon-btn:hover {
+        color: var(--green);
+      }
+      .table-footer {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        border-top: 1px solid var(--line);
+        padding: 12px 24px;
+        color: #8997a3;
+        font-size: 11px;
+      }
+      .table-footer span {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+      }
+      .table-footer svg {
+        width: 13px;
+        height: 13px;
+      }
+      .empty {
+        padding: 55px 20px;
+        text-align: center;
+        white-space: normal;
+      }
+      .empty-symbol {
+        width: 58px;
+        height: 58px;
+        display: grid;
+        place-items: center;
+        border-radius: 18px;
+        background: #f0f5f6;
+        color: #92a5b0;
+        margin: 0 auto 16px;
+      }
+      .empty-symbol svg {
+        width: 28px;
+        height: 28px;
+      }
+      .empty h3 {
+        font-size: 15px;
+        color: #405363;
+        font-weight: 600;
+      }
+      .empty p {
+        font-size: 12px;
+        color: var(--muted);
+        margin: 7px auto 17px;
+        max-width: 340px;
+      }
+      .empty .btn {
+        margin: 0 4px;
+      }
+      .drop-hint {
+        border: 1px dashed #cedbdc;
+        border-radius: 10px;
+        padding: 16px;
+        display: flex;
+        justify-content: center;
+        align-items: center;
+        gap: 10px;
+        color: #82979d;
+        font-size: 12px;
+        margin-top: 18px;
+      }
+      .drop-hint svg {
+        color: var(--green);
+        width: 20px;
+        height: 20px;
+      }
+      .drop-hint button {
+        background: none;
+        padding: 0;
+        color: var(--green);
+        font-weight: 600;
+      }
+      .drag-overlay {
+        display: none;
+        position: absolute;
+        inset: 0;
+        z-index: 5;
+        align-items: center;
+        justify-content: center;
+        flex-direction: column;
+        background: #effaf4f5;
+        border: 2px dashed var(--green);
+        color: var(--green);
+        font-size: 18px;
+        font-weight: 600;
+        border-radius: 12px;
+        pointer-events: none;
+        gap: 12px;
+      }
+      .drag-overlay svg {
+        width: 42px;
+        height: 42px;
+      }
+      .workspace.dragging .drag-overlay {
+        display: flex;
+      }
+      .clipboard-bar {
+        display: flex;
+        align-items: center;
+        gap: 9px;
+        padding: 10px 15px;
+        background: #edf4fb;
+        border: 1px solid #dce8f5;
+        border-radius: 8px;
+        font-size: 12px;
+        color: #557b9d;
+        margin-bottom: 15px;
+      }
+      .clipboard-bar p {
+        flex: 1;
+        overflow-wrap: anywhere;
+      }
+      .clipboard-bar .btn {
+        padding: 4px 9px;
+        min-height: 30px;
+      }
+      .footer-note {
+        display: flex;
+        justify-content: space-between;
+        gap: 10px;
+        margin-top: 24px;
+        font-size: 10px;
+        color: #9aa7b1;
+      }
+      .toast-region {
+        position: fixed;
+        right: 24px;
+        bottom: 24px;
+        z-index: 40;
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+        max-width: min(440px, calc(100vw - 32px));
+      }
+      .toast {
+        display: flex;
+        align-items: flex-start;
+        gap: 10px;
+        padding: 13px 14px;
+        background: white;
+        border: 1px solid var(--line);
+        border-left: 3px solid var(--green);
+        border-radius: 9px;
+        box-shadow: var(--shadow);
+        font-size: 12px;
+        animation: appear 0.2s ease;
+      }
+      .toast.error {
+        border-left-color: var(--red);
+      }
+      .toast > svg {
+        color: var(--green);
+        margin-top: 2px;
+        width: 17px;
+        height: 17px;
+      }
+      .toast.error > svg {
+        color: var(--red);
+      }
+      .toast p {
+        flex: 1;
+        overflow-wrap: anywhere;
+      }
+      .toast .icon-btn {
+        width: 24px;
+        height: 24px;
+        margin-top: -2px;
+      }
+      .toast .icon-btn svg {
+        width: 14px;
+        height: 14px;
+      }
+      .upload-panel {
+        margin-top: 18px;
+        border: 1px solid var(--line);
+        border-radius: 11px;
+        background: white;
+        overflow: hidden;
+      }
+      .upload-panel header {
+        padding: 13px 18px;
+        border-bottom: 1px solid var(--line);
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+      }
+      .upload-panel h3 {
+        font-size: 13px;
+      }
+      .upload-list {
+        max-height: 200px;
+        overflow: auto;
+        list-style: none;
+        margin: 0;
+        padding: 0;
+      }
+      .upload-item {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) 100px;
+        gap: 8px;
+        padding: 10px 18px;
+        border-bottom: 1px solid var(--line);
+        font-size: 11px;
+      }
+      .upload-item:last-child {
+        border: 0;
+      }
+      .upload-name {
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .upload-state {
+        text-align: right;
+        color: var(--muted);
+      }
+      progress {
+        width: 100%;
+        height: 4px;
+        border: 0;
+        border-radius: 4px;
+        grid-column: 1/-1;
+        accent-color: var(--green);
+      }
+      progress::-webkit-progress-bar {
+        background: #eef2f4;
+        border-radius: 4px;
+      }
+      progress::-webkit-progress-value {
+        background: var(--green);
+        border-radius: 4px;
+      }
+      .upload-item.failed .upload-state {
+        color: var(--red);
+      }
+      .upload-item small {
+        grid-column: 1/-1;
+        color: var(--red);
+        overflow-wrap: anywhere;
+      }
+      .mobile-label {
+        display: none;
+      }
+      .mobile-brand {
+        display: none;
+      }
+      dialog {
+        border: 1px solid var(--line);
+        border-radius: 15px;
+        padding: 0;
+        width: min(460px, calc(100vw - 32px));
+        color: var(--ink);
+        box-shadow: 0 30px 100px #102b3629;
+        max-height: 90vh;
+      }
+      dialog::backdrop {
+        background: #152b3c70;
+        backdrop-filter: blur(3px);
+      }
+      .dialog-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 15px;
+        padding: 20px 24px 10px;
+      }
+      .dialog-head h2 {
+        font-size: 18px;
+      }
+      .dialog-content {
+        padding: 7px 24px 22px;
+      }
+      .dialog-content > p {
+        font-size: 12px;
+        color: var(--muted);
+        margin-bottom: 20px;
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
+      }
+      .field {
+        display: flex;
+        flex-direction: column;
+        gap: 7px;
+        font-size: 12px;
+        margin-top: 14px;
+      }
+      .field input {
+        border: 1px solid #d5dfe6;
+        border-radius: 8px;
+        padding: 10px 12px;
+        min-width: 0;
+        width: 100%;
+        color: var(--ink);
+      }
+      .field input:focus {
+        border-color: var(--green);
+      }
+      .field small {
+        color: var(--muted);
+        font-size: 11px;
+      }
+      .dialog-actions {
+        display: flex;
+        justify-content: flex-end;
+        gap: 8px;
+        margin-top: 24px;
+      }
+      .dialog-error {
+        font-size: 12px;
+        color: var(--red);
+        margin-top: 12px;
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
+      }
+      .preview-dialog {
+        width: min(860px, calc(100vw - 32px));
+      }
+      .preview-content {
+        min-height: 130px;
+        max-height: 60vh;
+        overflow: auto;
+        background: #f6f8fa;
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        padding: 16px;
+      }
+      .preview-content pre {
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
+        font:
+          12px/1.8 ui-monospace,
+          monospace;
+        margin: 0;
+      }
+      .preview-content img {
+        display: block;
+        max-width: 100%;
+        max-height: 55vh;
+        object-fit: contain;
+        margin: auto;
+      }
+      .preview-content audio,
+      .preview-content video {
+        display: block;
+        width: 100%;
+        max-height: 55vh;
+      }
+      .details {
+        display: grid;
+        grid-template-columns: 90px minmax(0, 1fr);
+        gap: 10px;
+        font-size: 12px;
+      }
+      .details dt {
+        color: var(--muted);
+      }
+      .details dd {
+        margin: 0;
+        overflow-wrap: anywhere;
+      }
+      .busy-indicator {
+        width: 12px;
+        height: 12px;
+        border: 2px solid #d9e8e1;
+        border-top-color: var(--green);
+        border-radius: 50%;
+        display: inline-block;
+        animation: spin 0.7s linear infinite;
+      }
+      .connection-checking .dot {
+        background: #dcb463;
+      }
+      .error-banner {
+        padding: 12px 18px;
+        background: #fff3f4;
+        border: 1px solid #f2d7dc;
+        border-radius: 8px;
+        margin-bottom: 16px;
+        font-size: 12px;
+        color: var(--red);
+        display: flex;
+        align-items: center;
+        gap: 10px;
+      }
+      .error-banner p {
+        flex: 1;
+      }
+      .error-banner button {
+        font-size: 12px;
+      }
+      .visually-hidden {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        padding: 0;
+        overflow: hidden;
+        clip: rect(0, 0, 0, 0);
+        white-space: nowrap;
+        border: 0;
+      }
+      @keyframes spin {
+        to {
+          transform: rotate(360deg);
         }
-        .selected-object {
-            background-color: #dbeafe !important; /* Blue 100 */
+      }
+      @keyframes appear {
+        from {
+          opacity: 0;
+          transform: translateY(6px);
         }
-        .dark .selected-object {
-            background-color: #1e3a8a !important; /* Blue 900 */
+        to {
+          opacity: 1;
+          transform: translateY(0);
         }
-        .dark .selected-bucket {
-            background-color: #4338ca !important; /* Indigo 700 */
-            color: #e0e7ff !important; /* Light Blue Text */
+      }
+      @media (min-width: 1500px) {
+        .main {
+          padding: 42px 58px;
         }
-        .drag-over {
-            border: 3px dashed #3b82f6 !important; /* Blue-500 */
-            background-color: #eff6ff !important; /* Blue-50 */
+        .table-wrap {
+          min-height: 390px;
         }
-        .dark .drag-over {
-            border-color: #60a5fa !important; /* Blue-400 */
-            background-color: #1e3a8a !important; /* Blue-900 */
+      }
+      @media (max-width: 1100px) {
+        .app {
+          grid-template-columns: 218px minmax(0, 1fr);
         }
-        .modal-overlay { background-color: rgba(0, 0, 0, 0.7); z-index: 50; }
+        .main {
+          padding: 28px 24px;
+        }
+        .metric {
+          padding: 15px;
+          gap: 10px;
+        }
+        .metric-icon {
+          width: 34px;
+          height: 36px;
+        }
+        .metric-value {
+          font-size: 20px;
+        }
+        .workspace-head {
+          padding: 20px;
+        }
+        .head-actions .btn {
+          padding: 8px 10px;
+        }
+        .modified-column {
+          display: none;
+        }
+        .file-name {
+          max-width: 260px;
+        }
+        .file-name button {
+          max-width: 190px;
+        }
+      }
+      @media (max-width: 760px) {
+        .desktop-label {
+          display: none;
+        }
+        .mobile-label {
+          display: inline;
+        }
+        .app {
+          display: block;
+        }
+        .sidebar {
+          position: relative;
+          height: auto;
+          padding: 18px 16px;
+        }
+        .brand {
+          padding: 0 3px;
+        }
+        .brand-name {
+          font-size: 21px;
+        }
+        .brand-sub {
+          font-size: 9px;
+        }
+        .brand-mark {
+          width: 33px;
+          height: 36px;
+        }
+        .nav-caption {
+          padding: 18px 3px 8px;
+        }
+        .sidebar-search {
+          margin: 0 0 9px;
+        }
+        .bucket-list {
+          display: flex;
+          gap: 5px;
+          overflow-x: auto;
+          flex: none;
+          min-height: 0;
+          max-height: 110px;
+        }
+        .bucket-list li {
+          flex: none;
+          max-width: 210px;
+        }
+        .bucket-button {
+          padding: 8px 11px;
+          background: #203944;
+          margin: 0;
+        }
+        .bucket-button span {
+          font-size: 12px;
+        }
+        .bucket-button.active:after {
+          display: none;
+        }
+        .sidebar-create {
+          margin: 12px 0 0;
+          align-self: flex-start;
+          min-height: 33px;
+          padding: 5px 12px;
+        }
+        .sidebar-bottom {
+          position: absolute;
+          top: 20px;
+          right: 20px;
+          border: 0;
+          padding: 0;
+        }
+        .sidebar-bottom .connection,
+        .sidebar-bottom .endpoint {
+          display: none;
+        }
+        .settings-button {
+          padding: 7px;
+          border: 1px solid #38505c;
+          border-radius: 8px;
+        }
+        .settings-button span:not([data-icon]) {
+          display: none;
+        }
+        .main {
+          padding: 23px 16px;
+        }
+        .topbar {
+          margin-bottom: 20px;
+          align-items: flex-start;
+        }
+        .topbar h1 {
+          font-size: 23px;
+        }
+        .topbar p {
+          font-size: 11px;
+        }
+        .local-badge {
+          font-size: 10px;
+          padding: 4px 8px;
+        }
+        .local-badge svg {
+          display: none;
+        }
+        .overview {
+          gap: 8px;
+          margin-bottom: 20px;
+        }
+        .metric {
+          padding: 12px 10px;
+          display: block;
+        }
+        .metric-icon {
+          display: none;
+        }
+        .metric-label {
+          font-size: 10px;
+          min-height: 32px;
+          display: flex;
+          align-items: center;
+        }
+        .metric-value {
+          font-size: 20px;
+        }
+        .workspace-head {
+          padding: 17px 16px;
+          flex-wrap: wrap;
+        }
+        .workspace-title {
+          flex: 1;
+        }
+        .head-actions {
+          width: 100%;
+        }
+        .head-actions .btn {
+          flex: 1;
+        }
+        .head-actions .icon-btn {
+          border: 1px solid var(--line);
+          height: 39px;
+          width: 39px;
+        }
+        .workspace-title h2 {
+          font-size: 16px;
+        }
+        .pathbar {
+          padding: 0 12px 12px;
+        }
+        .toolbar {
+          padding: 10px 14px;
+          gap: 8px;
+        }
+        .sort label {
+          display: none;
+        }
+        .sort select {
+          max-width: 125px;
+          font-size: 11px;
+        }
+        .search input {
+          font-size: 11px;
+        }
+        .selection-bar {
+          padding: 8px 10px;
+          gap: 1px;
+        }
+        .selection-count {
+          width: 100%;
+          margin-bottom: 4px;
+        }
+        .table-wrap {
+          max-height: 55vh;
+          min-height: 240px;
+        }
+        th,
+        td {
+          padding: 12px 8px;
+        }
+        th:first-child,
+        td:first-child {
+          padding-left: 14px;
+          width: 30px;
+        }
+        th:last-child,
+        td:last-child {
+          padding-right: 12px;
+        }
+        .file-name {
+          gap: 8px;
+          max-width: 220px;
+        }
+        .file-name button {
+          max-width: 160px;
+        }
+        .file-type {
+          width: 28px;
+          height: 32px;
+        }
+        .row-actions .icon-btn {
+          width: 28px;
+        }
+        .size-column {
+          display: none;
+        }
+        .table-footer {
+          padding: 10px 14px;
+          font-size: 10px;
+        }
+        .table-footer .footer-tip {
+          display: none;
+        }
+        .drop-hint {
+          font-size: 11px;
+          padding: 13px 10px;
+          flex-wrap: wrap;
+          gap: 6px;
+        }
+        .footer-note {
+          font-size: 9px;
+          flex-wrap: wrap;
+        }
+        .toast-region {
+          bottom: 14px;
+          right: 16px;
+        }
+        .dialog-head {
+          padding: 18px 20px 10px;
+        }
+        .dialog-content {
+          padding: 7px 20px 20px;
+        }
+        .clipboard-bar {
+          flex-wrap: wrap;
+        }
+        .clipboard-bar p {
+          min-width: 170px;
+        }
+        .empty {
+          padding: 38px 15px;
+        }
+        .local-badge {
+          margin-top: 5px;
+        }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        *,
+        *:before,
+        *:after {
+          animation: none !important;
+          transition: none !important;
+        }
+      }
     </style>
-</head>
-<body class="p-6">
-    <div class="max-w-6xl mx-auto bg-white shadow-xl rounded-lg p-8 dark:bg-gray-800">
-        <h1 class="text-3xl font-bold text-indigo-600 mb-6 border-b pb-2 dark:text-indigo-400">S3Lite Server Management</h1>
-        <p class="mb-4 text-sm text-gray-600 dark:text-gray-400">
-            S3 Endpoint: <code class="font-mono bg-gray-100 p-1 rounded dark:bg-gray-700" id="endpointDisplay"></code> 
-            (Using key: <code class="font-mono bg-gray-100 p-1 rounded dark:bg-gray-700" id="keyDisplay"></code>)
-        </p>
-
-        <!-- Bucket Management Section -->
-        <div class="mb-8 border-t pt-4">
-            <h2 class="text-2xl font-semibold mb-4 text-gray-800 dark:text-gray-100">Bucket Operations</h2>
-            
-            <div class="flex gap-4 mb-4 items-center">
-                <input type="text" id="newBucketName" placeholder="New Bucket Name" class="flex-1 rounded-lg p-2 border dark:bg-gray-700 dark:border-gray-600">
-                <button onclick="createBucket()" class="bg-indigo-600 hover:bg-indigo-700 text-white font-bold py-2 px-4 rounded-lg transition duration-150 flex-shrink-0">Create Bucket</button>
-                <button onclick="deleteBucketConfirm()" class="bg-red-600 hover:bg-red-700 text-white font-bold py-2 px-4 rounded-lg transition duration-150 flex-shrink-0">Delete Selected</button>
-                <button onclick="listBuckets()" class="bg-gray-400 hover:bg-gray-500 text-white font-bold py-2 px-4 rounded-lg transition duration-150 flex-shrink-0">Refresh List</button>
+  </head>
+  <body>
+    <div class="app">
+      <aside class="sidebar" aria-label="Storage navigation">
+        <div class="brand">
+          <div class="brand-mark" data-icon="layers"></div>
+          <div>
+            <div class="brand-name">
+              s3lite<span style="color: #6ed9ba">.</span>
             </div>
-            
-            <div id="statusMessage" class="mb-4 p-3 rounded-lg text-sm hidden"></div>
+            <div class="brand-sub">OBJECT STORAGE</div>
+          </div>
         </div>
-
-        <!-- Dual Panel View -->
-        <div class="flex gap-6">
-            <!-- Bucket List -->
-            <div class="w-1/3">
-                <h3 class="text-xl font-semibold mb-2 dark:text-gray-200">Buckets</h3>
-                <div class="bg-gray-100 dark:bg-gray-700 rounded-lg h-80 overflow-y-scroll p-2">
-                    <ul id="bucketList" class="space-y-1">
-                        <li class="p-2 text-center text-gray-500">Loading buckets...</li>
-                    </ul>
-                </div>
-            </div>
-
-            <!-- Object List -->
-            <div class="w-2/3">
-                <h3 id="objectHeader" class="text-xl font-semibold mb-2 dark:text-gray-200">Objects in: (None)</h3>
-                <code id="currentPrefixDisplay" class="block text-sm mb-3 text-gray-600 dark:text-gray-400 bg-gray-100 dark:bg-gray-900 p-2 rounded-md">/</code>
-
-                <div id="objectPanelDropZone" class="bg-gray-100 dark:bg-gray-700 rounded-lg h-96 overflow-y-scroll p-2 border-2 border-transparent transition-all">
-                    
-                    <!-- Object Actions -->
-                    <div class="mb-3 flex gap-3 items-center flex-wrap sticky top-0 bg-gray-100 dark:bg-gray-800 p-1 rounded-t-lg border-b dark:border-gray-600">
-                        <button onclick="navigateUp()" id="goUpBtn" class="bg-gray-500 hover:bg-gray-600 text-white text-sm py-1.5 px-3 rounded-lg transition duration-150" disabled>
-                            Go Up ⬆️
-                        </button>
-                        <input type="file" id="fileInput" class="hidden" onchange="uploadSelectedFile()">
-                        <button onclick="document.getElementById('fileInput').click()" class="bg-blue-600 hover:bg-blue-700 text-white text-sm py-1.5 px-3 rounded-lg transition duration-150" title="Or drag and drop files into the panel below">
-                            Upload File
-                        </button>
-                        <button onclick="createFolderPrompt()" class="bg-gray-600 hover:bg-gray-700 text-white text-sm py-1.5 px-3 rounded-lg transition duration-150">
-                            Create Folder
-                        </button>
-                        <div class="border-l border-gray-400 h-6 mx-1"></div>
-                        <button onclick="copySelection()" id="copyBtn" class="bg-cyan-600 hover:bg-cyan-700 text-white text-sm py-1.5 px-3 rounded-lg transition duration-150" disabled>
-                            Copy
-                        </button>
-                        <button onclick="cutSelection()" id="cutBtn" class="bg-orange-500 hover:bg-orange-600 text-white text-sm py-1.5 px-3 rounded-lg transition duration-150" disabled>
-                            Cut
-                        </button>
-                        <button onclick="pasteFromClipboard()" id="pasteBtn" class="bg-purple-600 hover:bg-purple-700 text-white text-sm py-1.5 px-3 rounded-lg transition duration-150" disabled>
-                            Paste
-                        </button>
-                        <button onclick="renamePrompt()" id="renameBtn" class="bg-yellow-500 hover:bg-yellow-600 text-white text-sm py-1.5 px-3 rounded-lg transition duration-150" disabled>
-                            Rename
-                        </button>
-                        <button onclick="deleteObjectConfirm()" id="deleteObjectBtn" class="bg-red-600 hover:bg-red-700 text-white text-sm py-1.5 px-3 rounded-lg transition duration-150" disabled>
-                            Delete Selected
-                        </button>
-                        <button onclick="listObjects(currentBucket, currentPrefix)" class="bg-gray-400 hover:bg-gray-500 text-white text-sm py-1.5 px-3 rounded-lg transition duration-150">
-                            Refresh
-                        </button>
-                        <span id="selectionStatus" class="text-xs text-gray-500 ml-auto">0 items selected</span>
-                    </div>
-
-                    <table id="objectTable" class="min-w-full divide-y divide-gray-300 dark:divide-gray-700">
-                        <thead class="bg-gray-200 dark:bg-gray-700 sticky top-0">
-                            <tr>
-                                <th class="py-2 px-1 text-center w-8">
-                                    <input type="checkbox" id="selectAllCheckbox" onclick="toggleSelectAll(this.checked)" class="rounded">
-                                </th>
-                                <th class="py-2 px-3 text-left text-xs font-medium uppercase tracking-wider">Name</th>
-                                <th class="py-2 px-3 text-left text-xs font-medium uppercase tracking-wider w-20">Size</th>
-                                <th class="py-2 px-3 text-left text-xs font-medium uppercase tracking-wider w-32">Action</th>
-                            </tr>
-                        </thead>
-                        <tbody id="objectTableBody" class="divide-y divide-gray-200 dark:divide-gray-700">
-                            <tr><td colspan="3" class="text-center text-gray-500 py-4">Select a bucket to view objects.</td></tr>
-                        </tbody>
-                    </table>
-                </div>
-            </div>
+        <div class="nav-caption">
+          <span>BUCKETS</span><span class="count" id="bucketCount">0</span>
         </div>
+        <label class="sidebar-search"
+          ><span data-icon="search"></span
+          ><input
+            id="bucketSearch"
+            placeholder="Search buckets…"
+            aria-label="Search buckets"
+            autocomplete="off"
+        /></label>
+        <ul class="bucket-list" id="bucketList" aria-label="Buckets"></ul>
+        <button class="btn sidebar-create" id="createBucketBtn">
+          <span data-icon="plus"></span>Create bucket
+        </button>
+        <div class="sidebar-bottom">
+          <div class="connection connection-checking" id="connection">
+            <span class="dot"></span><span id="connectionText">Connecting</span>
+          </div>
+          <code class="endpoint" id="endpointDisplay"></code
+          ><button
+            class="settings-button"
+            id="settingsBtn"
+            title="Connection settings"
+            aria-label="Connection settings"
+          >
+            <span data-icon="settings"></span><span>Connection settings</span>
+          </button>
+        </div>
+      </aside>
+      <main class="main">
+        <header class="topbar">
+          <div>
+            <div class="eyebrow">YOUR STORAGE, SIMPLIFIED</div>
+            <h1>Your storage</h1>
+            <p>Your files and folders, organized in one place.</p>
+          </div>
+          <div class="local-badge">
+            <span data-icon="server"></span>S3Lite Console
+          </div>
+        </header>
+        <section class="overview" aria-label="Storage overview">
+          <div class="metric">
+            <div class="metric-icon" data-icon="bucket"></div>
+            <div>
+              <div class="metric-label">Total buckets</div>
+              <div class="metric-value" id="totalBuckets">—</div>
+            </div>
+          </div>
+          <div class="metric">
+            <div class="metric-icon" data-icon="files"></div>
+            <div>
+              <div class="metric-label">Items in this folder</div>
+              <div class="metric-value" id="totalObjects">—</div>
+            </div>
+          </div>
+          <div class="metric">
+            <div class="metric-icon" data-icon="storage"></div>
+            <div>
+              <div class="metric-label">
+                <span class="desktop-label">File size in this folder</span
+                ><span class="mobile-label">File size</span>
+              </div>
+              <div class="metric-value" id="totalSize">—</div>
+            </div>
+          </div>
+        </section>
+        <div class="error-banner" id="errorBanner" hidden role="alert">
+          <span data-icon="alert"></span>
+          <p id="errorText"></p>
+          <button class="btn quiet" id="retryBtn">Try again</button
+          ><button class="btn quiet" id="errorSettingsBtn">Settings</button>
+        </div>
+        <div class="clipboard-bar" id="clipboardBar" hidden>
+          <span data-icon="clipboard"></span>
+          <p id="clipboardText"></p>
+          <button class="btn" id="pasteBtn">Paste here</button
+          ><button
+            class="icon-btn"
+            id="clearClipboardBtn"
+            title="Clear clipboard"
+            aria-label="Clear clipboard"
+          >
+            <span data-icon="close"></span>
+          </button>
+        </div>
+        <section class="workspace" id="workspace" aria-label="File manager">
+          <div class="workspace-head">
+            <div class="workspace-title">
+              <span data-icon="bucket"></span>
+              <div>
+                <h2 id="objectHeader">Select a bucket</h2>
+                <small id="bucketSubtitle"
+                  >Select a bucket in the sidebar or create one to get
+                  started.</small
+                >
+              </div>
+            </div>
+            <div class="head-actions">
+              <button class="btn" id="newFolderBtn" disabled>
+                <span data-icon="folderPlus"></span>New folder</button
+              ><button class="btn primary" id="uploadBtn" disabled>
+                <span data-icon="upload"></span>Upload files</button
+              ><button
+                class="icon-btn"
+                id="refreshBtn"
+                title="Refresh"
+                aria-label="Refresh"
+              >
+                <span data-icon="refresh"></span>
+              </button>
+            </div>
+          </div>
+          <div class="pathbar">
+            <button
+              class="icon-btn"
+              id="goUpBtn"
+              disabled
+              title="Parent folder"
+              aria-label="Parent folder"
+            >
+              <span data-icon="up"></span>
+            </button>
+            <nav class="breadcrumbs" id="breadcrumbs" aria-label="Folder path">
+              <span class="muted" style="font-size: 12px"
+                >No bucket selected</span
+              >
+            </nav>
+          </div>
+          <div class="toolbar">
+            <label class="search"
+              ><span data-icon="search"></span
+              ><input
+                id="objectSearch"
+                type="search"
+                placeholder="Search this folder…"
+                aria-label="Search files in this folder"
+                disabled
+            /></label>
+            <div class="sort">
+              <label for="sortSelect">Sort by</label
+              ><select id="sortSelect" aria-label="Sort files" disabled>
+                <option value="name">Name A → Z</option>
+                <option value="newest">Last modified</option>
+                <option value="size">Largest first</option>
+              </select>
+            </div>
+          </div>
+          <div class="selection-bar" id="selectionBar" hidden>
+            <span class="selection-count" id="selectionStatus"></span
+            ><button class="btn" id="copyBtn">
+              <span data-icon="copy"></span>Copy</button
+            ><button class="btn" id="cutBtn">
+              <span data-icon="scissors"></span>Move</button
+            ><button class="btn" id="renameBtn">
+              <span data-icon="edit"></span>Rename</button
+            ><button class="btn" id="deleteObjectBtn" style="color: var(--red)">
+              <span data-icon="trash"></span>Delete</button
+            ><button
+              class="icon-btn"
+              id="clearSelectionBtn"
+              title="Clear selection"
+              aria-label="Clear selection"
+            >
+              <span data-icon="close"></span>
+            </button>
+          </div>
+          <div class="table-wrap" id="tableWrap">
+            <table id="objectTable">
+              <thead>
+                <tr>
+                  <th>
+                    <input
+                      type="checkbox"
+                      id="selectAllCheckbox"
+                      aria-label="Select all visible items"
+                      disabled
+                    />
+                  </th>
+                  <th>Name</th>
+                  <th class="size-column">Size</th>
+                  <th class="modified-column">Last modified</th>
+                  <th><span class="visually-hidden">Actions</span></th>
+                </tr>
+              </thead>
+              <tbody id="objectTableBody"></tbody>
+            </table>
+          </div>
+          <div class="table-footer">
+            <span id="listSummary">No bucket selected</span
+            ><span class="footer-tip"
+              ><span data-icon="shield"></span>Select files to copy, move, or
+              manage in bulk</span
+            ><button
+              class="btn quiet"
+              id="deleteBucketBtn"
+              style="
+                color: var(--red);
+                font-size: 11px;
+                padding: 0;
+                min-height: 22px;
+              "
+              disabled
+            >
+              Delete bucket
+            </button>
+          </div>
+          <div class="drag-overlay" id="dragOverlay">
+            <span data-icon="upload"></span><span>Drop files to upload</span
+            ><small id="dropTarget"></small>
+          </div>
+        </section>
+        <div class="drop-hint">
+          <span data-icon="cloudUpload"></span
+          ><span>Drag files into the panel above, or</span
+          ><button id="dropBrowseBtn" disabled>browse files</button
+          ><span class="muted">· Multiple files supported</span>
+        </div>
+        <section
+          class="upload-panel"
+          id="uploadPanel"
+          hidden
+          aria-label="Upload progress"
+        >
+          <header>
+            <h3 id="uploadTitle">Upload files</h3>
+            <div style="display: flex; gap: 8px">
+              <button class="btn quiet" id="retryUploadsBtn" hidden>
+                Retry failed uploads</button
+              ><button
+                class="icon-btn"
+                id="closeUploadsBtn"
+                title="Dismiss uploads"
+                aria-label="Dismiss uploads"
+              >
+                <span data-icon="close"></span>
+              </button>
+            </div>
+          </header>
+          <ul class="upload-list" id="uploadList" aria-live="polite"></ul>
+        </section>
+        <footer class="footer-note">
+          <span>S3Lite · Simple storage. More possibilities.</span
+          ><span>Search applies to the current folder</span>
+        </footer>
+      </main>
     </div>
-    
-    <!-- Modal for Preview -->
-    <div id="previewModal" class="fixed inset-0 modal-overlay flex items-center justify-center hidden">
-        <div class="bg-white dark:bg-gray-900 rounded-lg p-6 w-11/12 max-w-2xl shadow-2xl">
-            <h3 class="text-xl font-bold mb-4 border-b pb-2">File Preview: <span id="previewKey"></span></h3>
-            <pre id="previewContent" class="max-h-96 overflow-y-scroll p-3 bg-gray-100 dark:bg-gray-800 rounded text-sm whitespace-pre-wrap"></pre>
-            <button onclick="closeModal()" class="mt-4 bg-indigo-600 hover:bg-indigo-700 text-white font-bold py-2 px-4 rounded-lg">Close</button>
+    <input type="file" id="fileInput" multiple hidden />
+    <div
+      class="toast-region"
+      id="toasts"
+      aria-live="polite"
+      aria-atomic="false"
+    ></div>
+    <dialog id="actionDialog" aria-labelledby="dialogTitle">
+      <form id="actionForm">
+        <div class="dialog-head">
+          <h2 id="dialogTitle"></h2>
+          <button
+            type="button"
+            class="icon-btn"
+            id="dialogClose"
+            aria-label="Close"
+          >
+            <span data-icon="close"></span>
+          </button>
         </div>
-    </div>
-
+        <div class="dialog-content">
+          <p id="dialogDescription"></p>
+          <div id="dialogFields"></div>
+          <div class="dialog-error" id="dialogError" role="alert" hidden></div>
+          <div class="dialog-actions">
+            <button type="button" class="btn" id="dialogCancel">Cancel</button
+            ><button type="submit" class="btn primary" id="dialogSubmit">
+              Save
+            </button>
+          </div>
+        </div>
+      </form>
+    </dialog>
+    <dialog
+      id="previewDialog"
+      class="preview-dialog"
+      aria-labelledby="previewTitle"
+    >
+      <div class="dialog-head">
+        <h2
+          id="previewTitle"
+          style="font-size: 15px; overflow-wrap: anywhere"
+        ></h2>
+        <button class="icon-btn" id="previewClose" aria-label="Close preview">
+          <span data-icon="close"></span>
+        </button>
+      </div>
+      <div class="dialog-content">
+        <p id="previewMeta"></p>
+        <div class="preview-content" id="previewContent"></div>
+        <div class="dialog-actions">
+          <button class="btn" id="previewDownload">
+            <span data-icon="download"></span>Download</button
+          ><button class="btn primary" id="previewDone">Close</button>
+        </div>
+      </div>
+    </dialog>
     <script>
-        // NOTE: Constants are hardcoded in the client for testing, must match server .env/config.
-        const PORT = 9000;
-        const ACCESS_KEY_ID = 'test-access-key';
-        const ENDPOINT = 'http://localhost:' + PORT;
-        
-        let currentBucket = null;
-        let currentPrefix = ""; // State for current folder path (prefix)
-        let selectedObjects = new Set(); // State for selected objects for deletion
-        
-        // Clipboard for copy/cut/paste
-        let clipboard = {
-            action: null, // 'copy' or 'cut'
-            sourceKeys: []
-        };
-
-        // Display the configuration values
-        document.getElementById('endpointDisplay').textContent = ENDPOINT;
-        document.getElementById('keyDisplay').textContent = ACCESS_KEY_ID;
-
-        // --- Utility Functions ---        
-
-        function showStatus(message, type = 'info') {
-            const el = document.getElementById('statusMessage');
-            el.textContent = message;
-            el.classList.remove('hidden', 'bg-green-100', 'text-green-800', 'bg-red-100', 'text-red-800', 'bg-yellow-100', 'text-yellow-800');
-            el.classList.add('p-3'); 
-            
-            // Apply correct class using array and spread operator
-            el.classList.add(...(
-                type === 'success' ? ['bg-green-100', 'text-green-800', 'dark:bg-green-900', 'dark:text-green-200'] : 
-                type === 'error' ? ['bg-red-100', 'text-red-800', 'dark:bg-red-900', 'dark:text-red-200'] : 
-                ['bg-yellow-100', 'text-yellow-800', 'dark:bg-yellow-900', 'dark:text-yellow-200']
-            ));
-            
-            console.log(`[Status ${type.toUpperCase()}] ${message}`);
-        }
-        
-        function formatBytes(bytes, decimals = 2) {
-            if (bytes === 0) return '0 Bytes';
-            const k = 1024;
-            const dm = decimals < 0 ? 0 : decimals;
-            const sizes = ['Bytes', 'KB', 'MB', 'GB', 'TB'];
-            const i = Math.floor(Math.log(bytes) / Math.log(k));
-            return parseFloat((bytes / Math.pow(k, i)).toFixed(dm)) + ' ' + sizes[i];
-        }
-
-        // --- API HELPERS (Uses simple fetch) ---
-        
-        async function fetchApi(method, path, body = null, contentType = null) {
-             const url = ENDPOINT + path;
-             try {
-                // Generates a minimal auth header for S3 Lite compatibility check
-                const headers = {
-                    'Authorization': 'AWS4-HMAC-SHA256 Credential=' + ACCESS_KEY_ID, 
-                    'X-Amz-Date': new Date().toISOString().replace(/\.\d{3}Z$/, 'Z').replace(/[-:]|\.\d{3}/g, ''),
-                    'x-amz-request-id': crypto.randomUUID(),
-                    ...(contentType && { 'Content-Type': contentType }),
-                    ...(body && { 'Content-Length': body.byteLength || body.length })
-                };
-                
-                const response = await fetch(url, {
-                    method: method,
-                    headers: headers,
-                    body: body
-                });
-                
-                const text = await response.text();
-
-                if (response.status >= 400) {
-                    const parser = new DOMParser();
-                    const xmlDoc = parser.parseFromString(text, "text/xml");
-                    const code = xmlDoc.getElementsByTagName('Code')[0]?.textContent;
-                    const msg = xmlDoc.getElementsByTagName('Message')[0]?.textContent;
-                    
-                    if (code || msg) {
-                        throw new Error((code || 'HTTP ' + response.status) + ': ' + (msg || 'Operation failed.'));
-                    }
-                    throw new Error('HTTP Error ' + response.status + ': ' + text.substring(0, 100));
-                }
-                
-                return { status: response.status, text: text, headers: response.headers, blob: response.blob };
-            } catch (error) {
-                console.error("Fetch API Error:", error);
-                throw error;
-            }
-        }
-
-        // --- UI & Selection Logic ---
-
-        function updateSelectionStatus() {
-            const count = selectedObjects.size;
-            document.getElementById('selectionStatus').textContent = `${count} item(s) selected`;
-            document.getElementById('deleteObjectBtn').disabled = count === 0;
-            document.getElementById('copyBtn').disabled = count === 0;
-            document.getElementById('cutBtn').disabled = count === 0;
-            document.getElementById('renameBtn').disabled = count !== 1; // Enable rename only for single selection
-            document.getElementById('pasteBtn').disabled = clipboard.action === null;
-
-            // Update row highlights
-            const rows = document.querySelectorAll('#objectTableBody tr[data-key]');
-            rows.forEach(row => {
-                const key = row.getAttribute('data-key');
-                if (selectedObjects.has(key)) {
-                    row.classList.add('selected-object');
-                } else {
-                    row.classList.remove('selected-object');
-                }
-            });
-        }
-
-        function clearObjectSelection() {
-            // Note: This does NOT clear the clipboard, only the visual selection
-            selectedObjects.clear();
-            document.getElementById('selectAllCheckbox').checked = false;
-            updateSelectionStatus();
-        }
-
-        window.toggleSelectObject = function(key, checkbox) {
-            if (checkbox.checked) {
-                selectedObjects.add(key);
-            } else {
-                selectedObjects.delete(key);
-            }
-            updateSelectionStatus();
-        };
-
-        window.toggleSelectAll = function(checked) {
-            const checkboxes = document.querySelectorAll('#objectTableBody input[type="checkbox"]');
-            checkboxes.forEach(cb => {
-                cb.checked = checked;
-                const key = cb.getAttribute('data-key');
-                if (checked) selectedObjects.add(key);
-                else selectedObjects.delete(key);
-            });
-            updateSelectionStatus();
-        };
-
-        // --- Clipboard Functions ---
-
-        function copySelection() {
-            if (selectedObjects.size === 0) return;
-            clipboard.action = 'copy';
-            clipboard.sourceKeys = Array.from(selectedObjects);
-            showStatus(`${clipboard.sourceKeys.length} item(s) copied to clipboard. Navigate to a folder and click Paste.`, 'info');
-            updateSelectionStatus(); // To enable paste button
-        }
-
-        function cutSelection() {
-            if (selectedObjects.size === 0) return;
-            clipboard.action = 'cut';
-            clipboard.sourceKeys = Array.from(selectedObjects);
-            showStatus(`${clipboard.sourceKeys.length} item(s) marked for moving. Navigate to a folder and click Paste.`, 'info');
-            updateSelectionStatus(); // To enable paste button
-        }
-
-        function clearClipboard() {
-            clipboard.action = null;
-            clipboard.sourceKeys = [];
-            updateSelectionStatus(); // To disable paste button
-        }
-
-        window.pasteFromClipboard = async function() {
-            if (!clipboard.action || clipboard.sourceKeys.length === 0) return;
-            await batchOperation(clipboard.action === 'cut' ? 'move' : 'copy', clipboard.sourceKeys, currentPrefix);
-            clearClipboard();
-        };
-        
-        // --- Core Application Functions (window scope) ---
-        
-        window.listBuckets = async () => {
-            const listEl = document.getElementById('bucketList');
-            document.getElementById('objectHeader').textContent = 'Objects in: (None)';
-            listEl.innerHTML = '<li class="p-2 text-center text-indigo-400">Refreshing...</li>';
-            clearObjectSelection();
-            
-            try {
-                const { text } = await fetchApi('GET', '/');
-                
-                const parser = new DOMParser();
-                const xmlDoc = parser.parseFromString(text, "text/xml");
-                const bucketNodes = xmlDoc.getElementsByTagName('Bucket');
-                
-                listEl.innerHTML = '';
-                if (bucketNodes.length === 0) {
-                    listEl.innerHTML = '<li class="p-2 text-center text-gray-500">No buckets found.</li>';
-                    showStatus('No buckets found on the server.', 'success');
-                    return;
-                }
-                
-                let currentBucketStillExists = false;
-
-                for (let node of bucketNodes) {
-                    const name = node.getElementsByTagName('Name')[0].textContent;
-                    const date = node.getElementsByTagName('CreationDate')[0].textContent;
-                    
-                    if (name === currentBucket) {
-                        currentBucketStillExists = true;
-                    }
-
-                    const li = document.createElement('li');
-                    li.className = 'p-2 border-b border-gray-200 dark:border-gray-700 cursor-pointer hover:bg-indigo-100 dark:hover:bg-gray-700 transition duration-100 ease-in-out';
-                    if (name === currentBucket) {
-                         li.classList.add('selected-bucket');
-                    }
-                    li.innerHTML = '<span class="font-semibold">' + name + '</span> <span class="text-xs text-gray-500 block dark:text-gray-400">(' + new Date(date).toLocaleDateString() + ')</span>';
-                    li.onclick = () => window.selectBucket(name);
-                    listEl.appendChild(li);
-                }
-
-                if (currentBucket && !currentBucketStillExists) {
-                    currentBucket = null;
-                    document.getElementById('objectHeader').textContent = 'Objects in: (None)';
-                    document.getElementById('objectTableBody').innerHTML = '<tr><td colspan="3" class="text-center text-gray-500 py-4">Bucket was deleted or renamed.</td></tr>';
-                }
-
-                showStatus('Bucket list updated successfully.', 'success');
-                
-            } catch (e) {
-                showStatus('Failed to list buckets. Error: ' + e.message + '. Is the server running on port ' + PORT + '?', 'error');
-            }
-        };
-
-        window.createBucket = async () => {
-            const name = document.getElementById('newBucketName').value.trim();
-            if (!name) return showStatus('Please enter a bucket name.', 'error');
-            
-            try {
-                const { status } = await fetchApi('PUT', '/' + name);
-                
-                if (status === 200) {
-                    showStatus("Bucket '" + name + "' created successfully (or already existed).", 'success');
-                    document.getElementById('newBucketName').value = '';
-                    window.listBuckets();
-                    window.selectBucket(name);
-                } else {
-                    showStatus('Creation failed with status ' + status + '.', 'error');
-                }
-            } catch (e) {
-                showStatus('Creation failed: ' + e.message, 'error');
-            }
-        };
-        
-        window.deleteBucketConfirm = async () => {
-            if (!currentBucket) return showStatus('Please select a bucket to delete.', 'error');
-            if (confirm("Are you sure you want to delete bucket '" + currentBucket + "'? This action cannot be undone and requires the bucket to be EMPTY.")) {
-                await deleteBucket(currentBucket);
-            }
-        };
-
-        async function deleteBucket(name) {
-            try {
-                const { status } = await fetchApi('DELETE', '/' + name);
-                
-                if (status === 204) {
-                    showStatus("Bucket '" + name + "' deleted successfully.", 'success');
-                    currentBucket = null;
-                    document.getElementById('objectHeader').textContent = 'Objects in: (None)';
-                    document.getElementById('objectTableBody').innerHTML = '<tr><td colspan="3" class="text-center text-gray-500 py-4">Select a bucket to view objects.</td></tr>';
-                    window.listBuckets();
-                } else if (status === 409) {
-                     showStatus("Deletion failed: Bucket '" + name + "' is not empty. Delete all objects first.", 'error');
-                } else {
-                     showStatus("Deletion failed. Error: " + (status === 404 ? 'Bucket not found.' : 'Unknown Error'), 'error');
-                }
-            } catch (e) {
-                showStatus('Connection error during bucket deletion: ' + e.message, 'error');
-            }
-        }
-        
-        window.selectBucket = async (bucketName) => {
-            currentBucket = bucketName;
-            document.getElementById('objectHeader').textContent = 'Objects in: ' + bucketName;
-            
-            // Highlight the selected bucket
-            const listItems = document.getElementById('bucketList').getElementsByTagName('li');
-            Array.from(listItems).forEach(li => {
-                li.classList.remove('selected-bucket');
-                if (li.textContent.includes(bucketName)) {
-                    li.classList.add('selected-bucket');
-                }
-            });
-
-            clearObjectSelection();
-            await listObjects(bucketName, ""); // Start at root prefix
-        };
-
-        window.navigateUp = function() {
-            if (!currentPrefix) return;
-            // Find the last slash that isn't the trailing one
-            const pathWithoutTrailingSlash = currentPrefix.slice(0, -1);
-            const lastSlashIndex = pathWithoutTrailingSlash.lastIndexOf('/');
-            
-            const newPrefix = lastSlashIndex !== -1 
-                ? currentPrefix.substring(0, lastSlashIndex + 1)
-                : '';
-            
-            listObjects(currentBucket, newPrefix);
-        };
-
-        async function listObjects(bucketName, prefix = currentPrefix) {
-            if (!bucketName) return;
-
-            // Set global prefix state and update UI path
-            currentPrefix = prefix || "";
-            document.getElementById('currentPrefixDisplay').textContent = '/' + currentPrefix;
-            document.getElementById('goUpBtn').disabled = currentPrefix === '';
-            
-            const tableBody = document.getElementById('objectTableBody');
-            tableBody.innerHTML = '<tr><td colspan="3" class="text-center text-indigo-400 py-4">Loading objects...</td></tr>';
-            clearObjectSelection();
-
-            try {
-                // S3 List Objects V2 API supports delimiter and prefix for hierarchical listing
-                const { text } = await fetchApi('GET', `/${bucketName}?prefix=${prefix}&delimiter=/`);
-                
-                const parser = new DOMParser();
-                const xmlDoc = parser.parseFromString(text, "text/xml");
-                const contentNodes = xmlDoc.getElementsByTagName('Contents');
-                const commonPrefixes = xmlDoc.getElementsByTagName('CommonPrefixes');
-
-                tableBody.innerHTML = '';
-                let totalItems = 0;
-                const commonPrefixKeys = new Set();
-
-                // 1. Render Folders (CommonPrefixes)
-                for (let cp of commonPrefixes) {
-                    const folderKey = cp.getElementsByTagName('Prefix')[0]?.textContent || '';
-                    if (folderKey) {
-                        const displayName = folderKey.substring(currentPrefix.length);
-                        const row = `
-                            <tr data-key="${folderKey.replace(/"/g, '')}">
-                                <td class="py-2 px-1 text-center">
-                                    <input type="checkbox" class="rounded" data-key="${folderKey.replace(/"/g, '')}" onclick="window.toggleSelectObject('${folderKey.replace(/'/g, "\\'")}', this)">
-                                </td>
-                                <td class="py-2 px-3 break-all font-mono text-sm text-indigo-600 dark:text-indigo-400 hover:underline cursor-pointer"
-                                    onclick="window.listObjects('${bucketName}', '${folderKey.replace(/'/g, "\\'")}')">
-                                    <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5 inline-block mr-1" viewBox="0 0 20 20" fill="currentColor"><path d="M2 6a2 2 0 012-2h5l2 2h5a2 2 0 012 2v6a2 2 0 01-2 2H4a2 2 0 01-2-2V6z" /></svg>
-                                    ${displayName}
-                                </td>
-                                <td class="py-2 px-3 text-right">--</td>
-                                <td class="py-2 px-3 text-right">
-                                    <!-- No actions for folders in this row -->
-                                </td>
-                            </tr>
-                        `;
-                        tableBody.innerHTML += row;
-                        commonPrefixKeys.add(folderKey);
-                        totalItems++;
-                    }
-                }
-                
-                // 2. Render Objects (Contents)
-                for (let node of contentNodes) {
-                    const key = node.getElementsByTagName('Key')[0]?.textContent || 'N/A';
-                    // Skip the prefix key itself if it's returned as a content item
-                    if (key === currentPrefix || !key || (key.endsWith('/') && commonPrefixKeys.has(key))) continue; 
-                    
-                    const size = node.getElementsByTagName('Size')[0]?.textContent || '0';
-                    const modified = node.getElementsByTagName('LastModified')[0]?.textContent || 'N/A';
-                    const displayName = key.substring(currentPrefix.length);
-                    const isFolderObject = key.endsWith('/');
-
-                    let row;
-                    if (isFolderObject) {
-                        // This is a folder-like object (e.g., created by some tools, has size 0)
-                        // We render it like a folder from CommonPrefixes
-                        row = `
-                            <tr data-key="${key.replace(/"/g, '')}">
-                                <td class="py-2 px-1 text-center">
-                                    <input type="checkbox" class="rounded" data-key="${key.replace(/"/g, '')}" onclick="window.toggleSelectObject('${key.replace(/'/g, "\\'")}', this)">
-                                </td>
-                                <td class="py-2 px-3 break-all font-mono text-sm text-indigo-600 dark:text-indigo-400 hover:underline cursor-pointer"
-                                    onclick="window.listObjects('${bucketName}', '${key.replace(/'/g, "\\'")}')">
-                                    <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5 inline-block mr-1" viewBox="0 0 20 20" fill="currentColor"><path d="M2 6a2 2 0 012-2h5l2 2h5a2 2 0 012 2v6a2 2 0 01-2 2H4a2 2 0 01-2-2V6z" /></svg>
-                                    ${displayName}
-                                </td>
-                                <td class="py-2 px-3 text-right">--</td>
-                                <td class="py-2 px-3 text-right"></td>
-                            </tr>`;
-                    } else {
-                        // This is a file
-                        row = `
-                            <tr data-key="${key.replace(/"/g, '')}"> 
-                                <td class="py-2 px-1 text-center"><input type="checkbox" class="rounded" data-key="${key.replace(/"/g, '')}" onclick="window.toggleSelectObject('${key.replace(/'/g, "\\'")}', this)"></td>
-                                <td class="py-2 px-3 break-all font-mono text-sm"><svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5 inline-block mr-1" viewBox="0 0 20 20" fill="currentColor"><path fill-rule="evenodd" d="M4 4a2 2 0 012-2h4.586A2 2 0 0112 2.586L15.414 6A2 2 0 0116 7.414V16a2 2 0 01-2 2H6a2 2 0 01-2-2V4zm2 6a1 1 0 011-1h6a1 1 0 110 2H7a1 1 0 01-1-1zm1 3a1 1 0 100 2h6a1 1 0 100-2H7z" clip-rule="evenodd" /></svg>${displayName}</td>
-                                <td class="py-2 px-3 text-right">${formatBytes(parseInt(size))}</td>
-                                <td class="py-2 px-3 text-right">
-                                    <button onclick="window.downloadObject('${key.replace(/'/g, "\\'")}', event)" class="text-blue-600 hover:text-blue-800 text-xs mr-2">⬇️</button>
-                                    <button onclick="window.renamePrompt('${key.replace(/'/g, "\\'")}', event)" class="text-yellow-600 hover:text-yellow-800 text-xs mr-2">✏️</button>
-                                    <button onclick="window.previewObject('${key.replace(/'/g, "\\'")}', event)" class="text-indigo-600 hover:text-indigo-800 text-xs">👁️</button>
-                                </td>
-                            </tr>`;
-                    }
-                    tableBody.innerHTML += row;
-                    totalItems++;
-                }
-
-                if (totalItems === 0) {
-                    tableBody.innerHTML = '<tr><td colspan="4" class="text-center text-gray-500 py-4">This folder is empty.</td></tr>';
-                }
-                showStatus(`${totalItems} items loaded from /${currentBucket}/${currentPrefix}`, 'success');
-
-            } catch (e) {
-                 tableBody.innerHTML = '<tr><td colspan="4" class="text-center text-red-500 py-4">Error loading objects.</td></tr>';
-                 showStatus(`Failed to load objects. Error: ${e.message}`, 'error');
-            }
-        }
-        
-        // --- File/Folder Management ---
-
-        window.uploadSelectedFile = () => handleFileUploads(document.getElementById('fileInput').files);
-
-        window.createFolderPrompt = function() {
-            if (!currentBucket) return showStatus('Please select a bucket first.', 'error');
-            
-            const folderName = prompt("Enter new folder name:");
-            if (folderName) {
-                createFolder(folderName.trim());
-            }
-        };
-
-        async function createFolder(folderName) {
-            if (!currentBucket) return;
-            // Prepend currentPrefix to the folder key
-            const key = currentPrefix + (folderName.endsWith('/') ? folderName : folderName + '/');
-
-            showStatus(`Creating folder '${key}' in ${currentBucket}...`, 'info');
-
-            try {
-                const url = ENDPOINT + '/' + currentBucket + '/' + key;
-                const response = await fetch(url, {
-                    method: 'PUT',
-                    headers: {
-                        'Content-Type': 'application/x-directory',
-                        'Content-Length': 0,
-                        'Authorization': 'AWS4-HMAC-SHA256 Credential=' + ACCESS_KEY_ID, 
-                        'X-Amz-Date': new Date().toISOString().replace(/\.\d{3}Z$/, 'Z').replace(/[-:]|\.\d{3}/g, ''),
-                        'x-amz-request-id': crypto.randomUUID(),
-                    },
-                    body: '' // Empty body
-                });
-                
-                if (response.status === 200) {
-                    showStatus(`Folder '${key}' created successfully!`, 'success');
-                    listObjects(currentBucket, currentPrefix); // Refresh current view
-                } else {
-                    const text = await response.text();
-                    showStatus(`Folder creation failed (HTTP ${response.status}). Response: ${text.substring(0, 100)}`, 'error');
-                }
-            } catch (e) {
-                showStatus(`Folder creation error: ${e.message}`, 'error');
-            }
-        }
-        
-        window.deleteObjectConfirm = async function() {
-            if (selectedObjects.size === 0) return showStatus('No items selected for deletion.', 'error');
-            
-            const itemsToDelete = Array.from(selectedObjects);
-            if (confirm(`Are you sure you want to delete ${itemsToDelete.length} item(s) from bucket '${currentBucket}'? This action cannot be undone.`)) {
-                
-                showStatus(`Deleting ${itemsToDelete.length} item(s)...`, 'info');
-                let successCount = 0;
-                let errorCount = 0;
-
-                for (const key of itemsToDelete) {
-                    try {
-                        // If it's a folder, perform recursive delete
-                        if (key.endsWith('/')) {
-                            await deleteFolderRecursive(currentBucket, key);
-                        } else {
-                            await deleteObject(currentBucket, key);
-                        }
-                        successCount++;
-                    } catch (e) {
-                        console.error(`Failed to delete ${key}:`, e);
-                        errorCount++;
-                    }
-                }
-
-                if (errorCount > 0) {
-                    showStatus(`Finished deleting. ${successCount} succeeded, ${errorCount} failed.`, 'error');
-                } else {
-                    showStatus(`${successCount} item(s) deleted successfully.`, 'success');
-                }
-
-                clearObjectSelection();
-                listObjects(currentBucket, currentPrefix);
-            }
-        };
-
-        async function deleteObject(bucket, key) {
-            const { status } = await fetchApi('DELETE', `/${bucket}/${key}`);
-            if (status !== 204) {
-                throw new Error(`Server returned status ${status} for key ${key}`);
-            }
-        }
-
-        async function deleteFolderRecursive(bucket, prefix) {
-            // 1. List all objects under the prefix
-            const { text } = await fetchApi('GET', `/${bucket}?prefix=${prefix}`);
-            const parser = new DOMParser();
-            const xmlDoc = parser.parseFromString(text, "text/xml");
-            const contentNodes = xmlDoc.getElementsByTagName('Contents');
-            
-            // 2. Create a list of delete promises
-            const deletePromises = Array.from(contentNodes).map(node => {
-                const key = node.getElementsByTagName('Key')[0]?.textContent;
-                return key ? deleteObject(bucket, key) : Promise.resolve();
-            });
-
-            // 3. Execute all deletes
-            await Promise.all(deletePromises);
-        }
-
-        window.renamePrompt = async function(key, event) {
-            if (event) event.stopPropagation();
-
-            // If called from action button, key is provided. If from top button, use selection.
-            const sourceKey = key || (selectedObjects.size === 1 ? Array.from(selectedObjects)[0] : null);
-
-            if (!sourceKey) {
-                return showStatus('Please select exactly one item to rename.', 'error');
-            }
-
-            const isFolder = sourceKey.endsWith('/');
-            const currentName = sourceKey.substring(currentPrefix.length).replace(/\/$/, '');
-            const newName = prompt(`Enter new name for '${currentName}':`, currentName);
-
-            if (newName && newName.trim() !== '' && newName.trim() !== currentName) {
-                let destinationKey = currentPrefix + newName.trim();
-                if (isFolder) {
-                    destinationKey += '/';
-                }
-                await renameObject(sourceKey, destinationKey);
-            }
-        };
-
-        async function renameObject(sourceKey, destinationKey) {
-            if (!currentBucket) return;
-
-            showStatus(`Renaming '${sourceKey}' to '${destinationKey}'...`, 'info');
-
-            try {
-                // Use the custom /_rename endpoint
-                const response = await fetch(ENDPOINT + '/_rename', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ bucket: currentBucket, sourceKey, destinationKey })
-                });
-
-                const result = await response.json();
-                if (!response.ok) throw new Error(result.error || `HTTP ${response.status}`);
-
-                showStatus(result.message, 'success');
-                listObjects(currentBucket, currentPrefix); // Refresh view
-            } catch (e) {
-                showStatus(`Rename failed: ${e.message}`, 'error');
-            }
-        }
-        
-        // --- Preview and Download ---
-        
-        // Helper function to fetch object data (for preview/download)
-        async function fetchObjectData(bucket, key) {
-            try {
-                // We use standard fetch here to get the response object directly, which is needed for the blob/type
-                const url = ENDPOINT + '/' + bucket + '/' + key;
-                const response = await fetch(url, {
-                    method: 'GET',
-                    headers: {
-                        'Authorization': 'AWS4-HMAC-SHA256 Credential=' + ACCESS_KEY_ID, 
-                        'X-Amz-Date': new Date().toISOString().replace(/\.\d{3}Z$/, 'Z').replace(/[-:]|\.\d{3}/g, ''),
-                        'x-amz-request-id': crypto.randomUUID(),
-                    }
-                });
-                
-                if (response.status !== 200) {
-                    const errorText = await response.text();
-                    throw new Error(`Failed to fetch file (HTTP ${response.status}): ${errorText.substring(0, 100)}`);
-                }
-                
-                const blob = await response.blob();
-                const contentType = response.headers.get('Content-Type') || 'application/octet-stream';
-
-                return { blob, contentType };
-            } catch (e) {
-                console.error("Download fetch error:", e);
-                throw e;
-            }
-        }
-
-        async function batchOperation(action, sourceKeys, destinationPrefix) {
-            if (!currentBucket) return;
-
-            const operations = sourceKeys.map(sourceKey => {
-                const isFolder = sourceKey.endsWith('/');
-                const baseName = sourceKey.split('/').filter(Boolean).pop();
-                let destinationKey = destinationPrefix + baseName;
-                if (isFolder) destinationKey += '/';
-                return { sourceKey, destinationKey };
-            });
-
-            // Prevent pasting into self or subfolder
-            if (action === 'move' && operations.some(op => destinationPrefix.startsWith(op.sourceKey))) {
-                return showStatus('Cannot move a folder into itself or a subfolder.', 'error');
-            }
-
-            showStatus(`Performing '${action}' on ${operations.length} item(s)...`, 'info');
-
-            try {
-                const response = await fetch(ENDPOINT + '/_batch', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ bucket: currentBucket, action, operations })
-                });
-                const result = await response.json();
-                if (!response.ok) throw new Error(result.error || `HTTP ${response.status}`);
-                showStatus(result.message, 'success');
-                listObjects(currentBucket, currentPrefix); // Refresh current view
-            } catch (e) {
-                showStatus(`Batch operation failed: ${e.message}`, 'error');
-            }
-        }
-
-        // Generic function to upload a single file, returns a promise with status
-        async function uploadFile(file) {
-            const key = currentPrefix + file.name;
-            try {
-                const fileContent = await file.arrayBuffer();
-                const url = `${ENDPOINT}/${currentBucket}/${key}`;
-                
-                const response = await fetch(url, {
-                    method: 'PUT',
-                    headers: {
-                        'Content-Type': file.type || 'application/octet-stream',
-                        'Content-Length': file.size,
-                        'Authorization': `AWS4-HMAC-SHA256 Credential=${ACCESS_KEY_ID}`,
-                        'X-Amz-Date': new Date().toISOString().replace(/\.\d{3}Z$/, 'Z').replace(/[-:]/g, ''),
-                        'x-amz-request-id': crypto.randomUUID(),
-                    },
-                    body: fileContent
-                });
-
-                if (response.status === 200) {
-                    return { success: true, key };
-                } else {
-                    const text = await response.text();
-                    console.error(`Upload failed for ${key}:`, text);
-                    return { success: false, key, error: `HTTP ${response.status}` };
-                }
-            } catch (e) {
-                console.error(`Upload process error for ${key}:`, e);
-                return { success: false, key, error: e.message };
-            }
-        }
-
-        // Handles a FileList from either input or drag-and-drop
-        async function handleFileUploads(files) {
-            if (!currentBucket) return showStatus('Please select a bucket before uploading.', 'error');
-            if (!files || files.length === 0) return;
-
-            showStatus(`Uploading ${files.length} file(s)...`, 'info');
-
-            const uploadPromises = Array.from(files).map(uploadFile);
-            const results = await Promise.allSettled(uploadPromises);
-
-            const successCount = results.filter(r => r.status === 'fulfilled' && r.value.success).length;
-            const errorCount = files.length - successCount;
-
-            if (errorCount > 0) {
-                showStatus(`Upload complete. ${successCount} succeeded, ${errorCount} failed. Check console for details.`, 'error');
-            } else {
-                showStatus(`${successCount} file(s) uploaded successfully!`, 'success');
-            }
-
-            // Clear file input
-            document.getElementById('fileInput').value = '';
-
-            // Refresh the view
-            listObjects(currentBucket, currentPrefix);
-        }
-
-        window.downloadObject = async function(key, event) {
-            event.stopPropagation();
-            if (!currentBucket) return;
-            
-            showStatus(`Fetching '${key}' for download...`, 'info');
-            
-            try {
-                const { blob, contentType } = await fetchObjectData(currentBucket, key);
-
-                const url = window.URL.createObjectURL(blob);
-                const a = document.createElement('a');
-                a.style.display = 'none';
-                a.href = url;
-                a.download = key.split('/').pop(); // Use the file name part of the key
-                document.body.appendChild(a);
-                a.click();
-                
-                // Clean up
-                window.URL.revokeObjectURL(url);
-                document.body.removeChild(a);
-                
-                showStatus(`Download of '${key}' initiated successfully (${contentType}).`, 'success');
-            } catch (e) {
-                showStatus(`Download failed: ${e.message}`, 'error');
-            }
-        };
-
-        window.previewObject = async function(key, event) {
-            event.stopPropagation();
-            if (!currentBucket) return;
-
-            showStatus(`Fetching '${key}' for preview...`, 'info');
-            
-            try {
-                const { blob, contentType } = await fetchObjectData(currentBucket, key);
-
-                document.getElementById('previewKey').textContent = key;
-                const previewContentEl = document.getElementById('previewContent');
-
-                if (contentType.startsWith('text/') || contentType === 'application/json' || contentType === 'application/xml') {
-                    // Read text content
-                    const text = await blob.text();
-                    previewContentEl.textContent = text;
-                } else if (contentType.startsWith('image/')) {
-                    // Display image using URL object
-                    const url = window.URL.createObjectURL(blob);
-                    previewContentEl.innerHTML = `<img src="${url}" class="max-w-full h-auto mx-auto" alt="Preview Image" onerror="this.outerHTML='<p class=\'text-red-500\'>Image preview failed.</p>'">`;
-                } else {
-                    previewContentEl.textContent = `[Binary Content: Cannot display type ${contentType}. Please use the Download button.]`;
-                }
-
-                document.getElementById('previewModal').classList.remove('hidden');
-                showStatus(`Preview loaded for '${key}'.`, 'success');
-            } catch (e) {
-                showStatus(`Preview failed: ${e.message}`, 'error');
-            }
-        };
-        
-        window.closeModal = function() {
-             document.getElementById('previewModal').classList.add('hidden');
-             document.getElementById('previewContent').innerHTML = '';
-             document.getElementById('previewKey').textContent = '';
-        };
-
-        // --- Initialization ---
-
-        document.addEventListener('DOMContentLoaded', () => {
-            window.listBuckets();
-            showStatus('Welcome to S3Lite Admin. Loading data...', 'info');
-
-            // --- Drag and Drop Event Listeners ---
-            const dropZone = document.getElementById('objectPanelDropZone');
-
-            dropZone.addEventListener('dragenter', (e) => {
-                e.preventDefault();
-                e.stopPropagation();
-                if (currentBucket) dropZone.classList.add('drag-over');
-            });
-
-            dropZone.addEventListener('dragover', (e) => {
-                e.preventDefault();
-                e.stopPropagation();
-            });
-
-            dropZone.addEventListener('dragleave', (e) => {
-                e.preventDefault();
-                e.stopPropagation();
-                dropZone.classList.remove('drag-over');
-            });
-
-            dropZone.addEventListener('drop', (e) => {
-                e.preventDefault();
-                e.stopPropagation();
-                dropZone.classList.remove('drag-over');
-                handleFileUploads(e.dataTransfer.files);
-            });
+      "use strict";
+      const paths = {
+        layers: "m12 3 9 5-9 5-9-5 9-5 M3 12l9 5 9-5 M3 16l9 5 9-5",
+        bucket: "M4 7h16l-2 14H6L4 7 M3 7h18 M8 7V5a4 4 0 0 1 8 0v2 M9 12h6",
+        files: "M8 3h8l4 4v14H8V3 M16 3v5h4 M4 7v14 M11 12h6 M11 16h6",
+        storage:
+          "M4 4h16v6H4z M4 14h16v6H4z M7 7h.01 M7 17h.01 M15 7h2 M15 17h2",
+        search: "m21 21-5-5 M18 10a8 8 0 1 1-16 0 8 8 0 0 1 16 0",
+        plus: "M12 5v14 M5 12h14",
+        close: "m6 6 12 12 M18 6 6 18",
+        settings:
+          "M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8 M9 3h6l1 3 3 1 2 5-2 5-3 1-1 3H9l-1-3-3-1-2-5 2-5 3-1 1-3",
+        server: "M4 4h16v6H4z M4 14h16v6H4z M7 7h.01 M7 17h.01",
+        folder: "M3 7V5h6l2 2h10v13H3V7",
+        folderPlus: "M3 7V5h6l2 2h10v13H3V7 M12 10v7 M8.5 13.5h7",
+        upload: "M12 16V3 M7 8l5-5 5 5 M4 15v6h16v-6",
+        download: "M12 3v13 M7 11l5 5 5-5 M4 16v5h16v-5",
+        cloudUpload:
+          "M7 17H6a5 5 0 1 1 1-10 6 6 0 0 1 11 2 4 4 0 0 1 0 8h-1 M12 22V11 M8 15l4-4 4 4",
+        refresh:
+          "M20 7v5h-5 M4 17v-5h5 M5 8a8 8 0 0 1 13-3l2 3 M19 16a8 8 0 0 1-13 3l-2-3",
+        up: "M12 20V4 M5 11l7-7 7 7",
+        copy: "M8 8h13v13H8z M4 16H3V3h13v1",
+        scissors:
+          "M6 6a3 3 0 1 0 0 6 3 3 0 0 0 0-6 M6 15a3 3 0 1 0 0 6 3 3 0 0 0 0-6 M8 10l13 10 M8 17 21 4",
+        edit: "m15 4 5 5 M4 20l5-1L21 7l-5-5L4 14v6",
+        trash: "M3 6h18 M9 6V3h6v3 M5 6l1 15h12l1-15 M10 10v7 M14 10v7",
+        clipboard: "M9 3h6v4H9z M9 5H5v16h14V5h-4 M9 12h6 M9 16h6",
+        shield: "m12 2 8 4v6c0 5-8 10-8 10S4 17 4 12V6l8-4 M8 12l3 3 5-6",
+        alert: "m12 3 10 18H2L12 3 M12 9v5 M12 17h.01",
+        check: "m5 12 4 4L19 6",
+        file: "M5 2h9l5 5v15H5V2 M14 2v6h5 M8 13h8 M8 17h5",
+        image: "M3 3h18v18H3z M3 17l6-6 4 4 3-3 5 5 M16 7h.01",
+        code: "m8 7-5 5 5 5 M16 7l5 5-5 5 M14 4l-4 16",
+        eye: "M2 12s4-7 10-7 10 7 10 7-4 7-10 7-10-7-10-7 M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6",
+        info: "M12 8h.01 M12 11v6 M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0",
+        home: "m3 10 9-8 9 8 M5 9v13h14V9 M9 22v-8h6v8",
+      };
+      const $ = (id) => document.getElementById(id);
+      function icon(name) {
+        const svg = document.createElementNS(
+          "http://www.w3.org/2000/svg",
+          "svg",
+        );
+        svg.setAttribute("viewBox", "0 0 24 24");
+        svg.setAttribute("aria-hidden", "true");
+        const p = document.createElementNS(svg.namespaceURI, "path");
+        p.setAttribute("d", paths[name] || paths.file);
+        svg.append(p);
+        return svg;
+      }
+      document
+        .querySelectorAll("[data-icon]")
+        .forEach((el) => el.replaceChildren(icon(el.dataset.icon)));
+      const state = {
+        bucket: null,
+        prefix: "",
+        buckets: [],
+        items: [],
+        selected: new Set(),
+        clipboard: null,
+        busy: false,
+        loading: false,
+        listError: null,
+        loadId: 0,
+        uploads: [],
+        uploading: false,
+        previewURL: null,
+        previewKey: null,
+        previewBucket: null,
+        previewId: 0,
+      };
+      let accessKey;
+      try {
+        accessKey =
+          sessionStorage.getItem("s3lite-access-key") || "test-access-key";
+      } catch {
+        accessKey = "test-access-key";
+      }
+      const endpoint = location.origin;
+      $("endpointDisplay").textContent = endpoint;
+      function objectPath(bucket, key) {
+        return "/" + encodeURIComponent(bucket) + "/" + encodeURIComponent(key);
+      }
+      function headers() {
+        return { Authorization: "AWS4-HMAC-SHA256 Credential=" + accessKey };
+      }
+      function bytes(value) {
+        if (!value) return "0 B";
+        const units = ["B", "KB", "MB", "GB", "TB"];
+        const i = Math.min(Math.floor(Math.log(value) / Math.log(1024)), 4);
+        return (
+          (value / 1024 ** i).toLocaleString("en", {
+            maximumFractionDigits: i ? 1 : 0,
+          }) +
+          " " +
+          units[i]
+        );
+      }
+      function date(value) {
+        if (!value) return "—";
+        return new Date(value).toLocaleString("en-GB", {
+          day: "numeric",
+          month: "short",
+          year: "2-digit",
+          hour: "2-digit",
+          minute: "2-digit",
         });
+      }
+      function notify(message, error = false) {
+        const box = document.createElement("div");
+        box.className = "toast" + (error ? " error" : "");
+        box.append(icon(error ? "alert" : "check"));
+        const p = document.createElement("p");
+        p.textContent = message;
+        const close = iconButton("close", "Dismiss notification", () =>
+          box.remove(),
+        );
+        box.append(p, close);
+        $("toasts").append(box);
+        while (
+          $("toasts").children.length >
+          (matchMedia("(max-width: 760px)").matches ? 2 : 3)
+        )
+          $("toasts").firstChild.remove();
+        if (!error) setTimeout(() => box.remove(), 6000);
+      }
+      function iconButton(name, label, fn) {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = "icon-btn";
+        button.title = label;
+        button.setAttribute("aria-label", label);
+        button.append(icon(name));
+        button.addEventListener("click", fn);
+        return button;
+      }
+      function xml(text) {
+        const doc = new DOMParser().parseFromString(text, "application/xml");
+        if (doc.querySelector("parsererror"))
+          throw new Error("The server returned an invalid response.");
+        return doc;
+      }
+      const textOf = (node, name) =>
+        node.getElementsByTagName(name)[0]?.textContent || "";
+      async function responseError(response) {
+        const raw = await response.text();
+        let message;
+        try {
+          message = JSON.parse(raw).error;
+        } catch {
+          try {
+            const doc = xml(raw);
+            message = textOf(doc, "Message");
+            const code = textOf(doc, "Code");
+            if (code === "BucketNotEmpty")
+              message =
+                "This bucket is not empty. Delete all files and folders first.";
+            if (code === "AccessDenied" || code === "InvalidRequest")
+              message =
+                "Authentication failed. Check your access key in Connection settings.";
+          } catch {}
+        }
+        return new Error(
+          message || "Request failed (HTTP " + response.status + ")",
+        );
+      }
+      async function request(path, options = {}) {
+        const response = await fetch(endpoint + path, {
+          ...options,
+          headers: { ...headers(), ...options.headers },
+        });
+        if (!response.ok) throw await responseError(response);
+        return response;
+      }
+      async function listAll(bucket, prefix, delimiter) {
+        const params = new URLSearchParams({ "list-type": "2", prefix });
+        if (delimiter) params.set("delimiter", delimiter);
+        const contents = [],
+          folders = [];
+        const seen = new Set();
+        let token;
+        do {
+          if (token) params.set("continuation-token", token);
+          const doc = xml(
+            await (
+              await request("/" + encodeURIComponent(bucket) + "?" + params)
+            ).text(),
+          );
+          contents.push(
+            ...Array.from(doc.getElementsByTagName("Contents")).map((node) => ({
+              key: textOf(node, "Key"),
+              size: Number(textOf(node, "Size")),
+              modified: textOf(node, "LastModified"),
+              etag: textOf(node, "ETag"),
+            })),
+          );
+          folders.push(
+            ...Array.from(doc.getElementsByTagName("CommonPrefixes")).map(
+              (node) => textOf(node, "Prefix"),
+            ),
+          );
+          token = textOf(doc, "NextContinuationToken");
+          if (token && seen.has(token))
+            throw new Error(
+              "The server returned a repeated page. Please refresh.",
+            );
+          if (token) seen.add(token);
+        } while (token);
+        return { contents, folders };
+      }
+      function setError(error) {
+        state.listError = error;
+        $("errorBanner").hidden = !error;
+        if (error) $("errorText").textContent = error.message || error;
+      }
+      function connection(ok) {
+        $("connection").className = "connection" + (ok ? "" : " bad");
+        $("connectionText").textContent = ok
+          ? "Connected"
+          : "Connection failed";
+      }
+      function updateControls() {
+        const locked = state.busy || state.loading;
+        const unavailable = !state.bucket || locked || !!state.listError;
+        for (const id of [
+          "uploadBtn",
+          "newFolderBtn",
+          "deleteBucketBtn",
+          "dropBrowseBtn",
+          "objectSearch",
+          "sortSelect",
+        ])
+          $(id).disabled = unavailable;
+        $("createBucketBtn").disabled = locked;
+        $("refreshBtn").disabled = locked;
+        $("goUpBtn").disabled = unavailable || !state.prefix;
+        $("selectionBar").hidden = !state.selected.size;
+        $("selectionStatus").textContent = state.selected.size + " selected";
+        for (const id of ["copyBtn", "cutBtn", "deleteObjectBtn"])
+          $(id).disabled = locked || !state.selected.size;
+        $("renameBtn").disabled = locked || state.selected.size !== 1;
+        $("clearSelectionBtn").disabled = locked;
+        $("clipboardBar").hidden = !state.clipboard;
+        if (state.clipboard) {
+          $("clipboardText").textContent =
+            (state.clipboard.action === "move"
+              ? "Ready to move "
+              : "Ready to copy ") +
+            state.clipboard.keys.length +
+            " items from " +
+            state.clipboard.bucket +
+            " · Open the destination folder and select Paste here.";
+          $("pasteBtn").disabled =
+            unavailable || state.bucket !== state.clipboard.bucket;
+          $("pasteBtn").title =
+            state.bucket !== state.clipboard.bucket
+              ? "Paste is available within the source bucket only."
+              : "";
+        }
+        $("clearClipboardBtn").disabled = locked;
+        document
+          .querySelectorAll(
+            ".bucket-button, #breadcrumbs button, .row-actions button, .file-name button, #objectTable input",
+          )
+          .forEach((el) => (el.disabled = locked));
+        const visible = visibleItems();
+        $("selectAllCheckbox").disabled = unavailable || !visible.length;
+        $("selectAllCheckbox").checked =
+          visible.length > 0 &&
+          visible.every((item) => state.selected.has(item.key));
+        $("selectAllCheckbox").indeterminate =
+          visible.some((item) => state.selected.has(item.key)) &&
+          !$("selectAllCheckbox").checked;
+      }
+      function renderBuckets() {
+        const list = $("bucketList");
+        list.replaceChildren();
+        const query = $("bucketSearch").value.trim().toLocaleLowerCase();
+        const buckets = state.buckets.filter((item) =>
+          item.name.toLocaleLowerCase().includes(query),
+        );
+        if (!buckets.length) {
+          const li = document.createElement("li");
+          li.className = "sidebar-empty";
+          li.textContent = query
+            ? "No matching buckets"
+            : "No buckets yet. Create one to get started.";
+          list.append(li);
+        }
+        for (const item of buckets) {
+          const li = document.createElement("li");
+          const button = document.createElement("button");
+          button.className =
+            "bucket-button" + (item.name === state.bucket ? " active" : "");
+          button.title = item.name;
+          button.setAttribute(
+            "aria-pressed",
+            String(item.name === state.bucket),
+          );
+          const span = document.createElement("span");
+          span.textContent = item.name;
+          button.append(icon("bucket"), span);
+          button.onclick = () => navigate(item.name, "");
+          li.append(button);
+          list.append(li);
+        }
+        $("bucketCount").textContent = state.buckets.length;
+        $("totalBuckets").textContent = state.buckets.length;
+        updateControls();
+      }
+      async function loadBuckets(preferred) {
+        state.loading = true;
+        updateControls();
+        setError(null);
+        try {
+          const doc = xml(await (await request("/")).text());
+          state.buckets = Array.from(doc.getElementsByTagName("Bucket"))
+            .map((node) => ({ name: textOf(node, "Name") }))
+            .sort((a, b) => a.name.localeCompare(b.name));
+          connection(true);
+          if (
+            state.bucket &&
+            !state.buckets.some((item) => item.name === state.bucket)
+          ) {
+            state.bucket = null;
+            state.prefix = "";
+            state.items = [];
+            state.selected.clear();
+          }
+          renderBuckets();
+          if (
+            preferred &&
+            state.buckets.some((item) => item.name === preferred)
+          )
+            await navigate(preferred, "", true);
+          else if (state.bucket)
+            await navigate(state.bucket, state.prefix, true);
+          else if (state.buckets.length)
+            await navigate(state.buckets[0].name, "", true);
+          else renderWorkspace();
+        } catch (error) {
+          connection(false);
+          setError(error);
+        } finally {
+          state.loading = false;
+          renderWorkspace();
+        }
+      }
+      function renderBreadcrumbs() {
+        const nav = $("breadcrumbs");
+        nav.replaceChildren();
+        if (!state.bucket) {
+          const span = document.createElement("span");
+          span.className = "muted";
+          span.textContent = "No bucket selected";
+          nav.append(span);
+          return;
+        }
+        function crumb(label, prefix) {
+          const button = document.createElement("button");
+          button.textContent = label;
+          button.onclick = () => navigate(state.bucket, prefix);
+          nav.append(button);
+        }
+        crumb(state.bucket, "");
+        let prefix = "";
+        for (const segment of state.prefix.split("/").slice(0, -1)) {
+          prefix += segment + "/";
+          const sep = document.createElement("span");
+          sep.className = "sep";
+          sep.textContent = "/";
+          nav.append(sep);
+          crumb(segment || "∅", prefix);
+        }
+        nav.lastElementChild?.setAttribute("aria-current", "page");
+      }
+      function visibleItems() {
+        const query = $("objectSearch").value.trim().toLocaleLowerCase();
+        const items = state.items.filter((item) =>
+          item.key
+            .slice(state.prefix.length)
+            .toLocaleLowerCase()
+            .includes(query),
+        );
+        const sort = $("sortSelect").value;
+        return items.sort(
+          (a, b) =>
+            Number(b.folder) - Number(a.folder) ||
+            (sort === "size"
+              ? b.size - a.size
+              : sort === "newest"
+                ? (Date.parse(b.modified) || 0) - (Date.parse(a.modified) || 0)
+                : 0) ||
+            a.key.localeCompare(b.key, "en", { numeric: true }),
+        );
+      }
+      function typeOf(item) {
+        if (item.folder) return ["folder", "Folder"];
+        const ext = item.key.split(".").pop().toLowerCase();
+        if (["png", "jpg", "jpeg", "gif", "webp", "svg", "avif"].includes(ext))
+          return ["image", ext.toUpperCase() + " image"];
+        if (
+          [
+            "js",
+            "ts",
+            "json",
+            "html",
+            "css",
+            "xml",
+            "yaml",
+            "md",
+            "txt",
+            "csv",
+            "py",
+            "sql",
+          ].includes(ext)
+        )
+          return ["code", ext.toUpperCase() + " file"];
+        if (ext === "pdf") return ["pdf", "PDF document"];
+        return ["file", ext.length < 9 ? ext.toUpperCase() + " file" : "File"];
+      }
+      function emptyRow(title, message, action, label, symbol = "folder") {
+        const tr = document.createElement("tr");
+        const td = document.createElement("td");
+        td.colSpan = 5;
+        const box = document.createElement("div");
+        box.className = "empty";
+        const mark = document.createElement("div");
+        mark.className = "empty-symbol";
+        mark.append(icon(symbol));
+        const h = document.createElement("h3");
+        h.textContent = title;
+        const p = document.createElement("p");
+        p.textContent = message;
+        box.append(mark, h, p);
+        if (action) {
+          const button = document.createElement("button");
+          button.className = "btn primary";
+          button.textContent = label;
+          button.onclick = action;
+          box.append(button);
+        }
+        td.append(box);
+        tr.append(td);
+        return tr;
+      }
+      function renderItems() {
+        const body = $("objectTableBody");
+        body.replaceChildren();
+        const items = visibleItems();
+        if (state.loading) {
+          body.append(
+            emptyRow(
+              "Loading items…",
+              "Fetching your files and folders. Just a moment.",
+              null,
+              null,
+              "refresh",
+            ),
+          );
+        } else if (state.listError) {
+          body.append(
+            emptyRow(
+              "Unable to load items",
+              state.listError.message,
+              () => loadBuckets(),
+              "Try again",
+              "alert",
+            ),
+          );
+        } else if (!state.bucket) {
+          body.append(
+            emptyRow(
+              "Room for your next idea",
+              "Create your first bucket to store files, or select one in the sidebar.",
+              createBucket,
+              "Create bucket",
+              "bucket",
+            ),
+          );
+        } else if (!items.length) {
+          const searching = !!$("objectSearch").value;
+          body.append(
+            emptyRow(
+              searching ? "No matching items" : "This folder is empty",
+              searching
+                ? "Try another search or clear it to see all files."
+                : "Upload your first file, or drag and drop files here.",
+              searching
+                ? () => {
+                    $("objectSearch").value = "";
+                    renderItems();
+                  }
+                : () => $("fileInput").click(),
+              searching ? "Clear search" : "Upload files",
+              searching ? "search" : "cloudUpload",
+            ),
+          );
+        } else
+          for (const item of items) {
+            const tr = document.createElement("tr");
+            if (state.selected.has(item.key)) tr.className = "selected";
+            const checkCell = tr.insertCell();
+            const checkbox = document.createElement("input");
+            checkbox.type = "checkbox";
+            checkbox.checked = state.selected.has(item.key);
+            checkbox.setAttribute("aria-label", "Select " + item.key);
+            checkbox.onchange = () => {
+              checkbox.checked
+                ? state.selected.add(item.key)
+                : state.selected.delete(item.key);
+              renderItems();
+            };
+            checkCell.append(checkbox);
+            const cell = tr.insertCell();
+            const name = document.createElement("div");
+            name.className = "file-name";
+            const [type, label] = typeOf(item);
+            const mark = document.createElement("span");
+            mark.className = "file-type " + type;
+            mark.append(icon(type === "pdf" ? "file" : type));
+            const text = document.createElement("div");
+            const link = document.createElement("button");
+            link.textContent = item.key
+              .slice(state.prefix.length)
+              .replace(/\/$/, "");
+            link.title = item.key;
+            link.onclick = () =>
+              item.folder ? navigate(state.bucket, item.key) : preview(item);
+            const sub = document.createElement("small");
+            sub.textContent = label;
+            text.append(link, sub);
+            name.append(mark, text);
+            cell.append(name);
+            const size = tr.insertCell();
+            size.className = "size-column";
+            size.textContent = item.folder ? "—" : bytes(item.size);
+            const modified = tr.insertCell();
+            modified.className = "modified-column";
+            modified.textContent = date(item.modified);
+            const actions = tr.insertCell();
+            const buttons = document.createElement("div");
+            buttons.className = "row-actions";
+            if (!item.folder) {
+              buttons.append(
+                iconButton("download", "Download " + item.key, () =>
+                  download(state.bucket, item.key),
+                ),
+                iconButton("eye", "Preview " + item.key, () => preview(item)),
+              );
+            }
+            buttons.append(
+              iconButton(
+                item.folder ? "edit" : "info",
+                item.folder ? "Rename folder" : "File details",
+                () => (item.folder ? rename(item.key) : details(item)),
+              ),
+            );
+            actions.append(buttons);
+            body.append(tr);
+          }
+        $("listSummary").textContent = state.loading
+          ? "Loading…"
+          : state.bucket
+            ? (items.length === state.items.length
+                ? items.length + " items"
+                : items.length + " of " + state.items.length + " items") +
+              (state.selected.size ? " · Select " + state.selected.size : "")
+            : "No bucket selected";
+        updateControls();
+      }
+      function renderWorkspace() {
+        $("objectHeader").textContent = state.bucket || "Select a bucket";
+        $("bucketSubtitle").textContent = state.bucket
+          ? "Your files and folders"
+          : "Select a bucket in the sidebar or create one to get started.";
+        $("totalObjects").textContent = state.loading
+          ? "…"
+          : state.bucket
+            ? state.items.length.toLocaleString()
+            : "—";
+        $("totalSize").textContent = state.loading
+          ? "…"
+          : state.bucket
+            ? bytes(
+                state.items
+                  .filter((item) => !item.folder)
+                  .reduce((sum, item) => sum + item.size, 0),
+              )
+            : "—";
+        $("dropTarget").textContent = state.bucket + "/" + state.prefix;
+        renderBreadcrumbs();
+        renderItems();
+      }
+      async function navigate(bucket, prefix, force = false) {
+        if (state.busy && !force) return;
+        const id = ++state.loadId;
+        state.listError = null;
+        state.bucket = bucket;
+        state.prefix = prefix;
+        state.items = [];
+        state.selected.clear();
+        $("objectSearch").value = "";
+        state.loading = true;
+        renderBuckets();
+        renderWorkspace();
+        try {
+          const result = await listAll(bucket, prefix, "/");
+          if (id !== state.loadId) return;
+          const map = new Map();
+          for (const key of result.folders)
+            map.set(key, { key, folder: true, size: 0, modified: "" });
+          for (const item of result.contents) {
+            if (item.key === prefix) continue;
+            if (!map.has(item.key))
+              map.set(item.key, { ...item, folder: item.key.endsWith("/") });
+          }
+          state.items = [...map.values()];
+          setError(null);
+          connection(true);
+        } catch (error) {
+          if (id !== state.loadId) return;
+          setError(error);
+        } finally {
+          if (id === state.loadId) {
+            state.loading = false;
+            renderWorkspace();
+          }
+        }
+      }
+      let dialogConfig = null;
+      function openAction({
+        title,
+        description = "",
+        fields = [],
+        submit = "Save",
+        danger = false,
+        action,
+      }) {
+        if (state.busy || $("actionDialog").open) return;
+        dialogConfig = { action, fields };
+        $("dialogTitle").textContent = title;
+        $("dialogDescription").textContent = description;
+        $("dialogFields").replaceChildren();
+        $("dialogError").hidden = true;
+        $("dialogSubmit").textContent = submit;
+        $("dialogSubmit").className = "btn " + (danger ? "danger" : "primary");
+        for (const field of fields) {
+          const label = document.createElement("label");
+          label.className = "field";
+          label.textContent = field.label;
+          const input = document.createElement("input");
+          input.name = field.name;
+          input.setAttribute("aria-label", field.label);
+          input.value = field.value || "";
+          input.required = field.required !== false;
+          input.autocomplete = "off";
+          input.placeholder = field.placeholder || "";
+          if (field.pattern) input.pattern = field.pattern;
+          if (field.maxLength) input.maxLength = field.maxLength;
+          label.append(input);
+          if (field.help) {
+            const small = document.createElement("small");
+            small.textContent = field.help;
+            label.append(small);
+          }
+          $("dialogFields").append(label);
+        }
+        $("actionDialog").showModal();
+      }
+      function closeAction() {
+        if (!state.busy) $("actionDialog").close();
+      }
+      $("actionForm").onsubmit = async (event) => {
+        event.preventDefault();
+        if (state.busy || !dialogConfig) return;
+        const values = Object.fromEntries(new FormData(event.currentTarget));
+        state.busy = true;
+        updateControls();
+        $("dialogSubmit").disabled = true;
+        $("dialogCancel").disabled = true;
+        $("dialogClose").disabled = true;
+        $("dialogError").hidden = true;
+        try {
+          await dialogConfig.action(values);
+          $("actionDialog").close();
+        } catch (error) {
+          $("dialogError").textContent = error.message;
+          $("dialogError").hidden = false;
+        } finally {
+          state.busy = false;
+          for (const id of ["dialogSubmit", "dialogCancel", "dialogClose"])
+            $(id).disabled = false;
+          updateControls();
+        }
+      };
+      $("actionDialog").addEventListener("cancel", (event) => {
+        if (state.busy) event.preventDefault();
+      });
+      function bucketValid(value) {
+        return (
+          /^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$/.test(value) &&
+          !value.includes("..") &&
+          !value.includes(".-") &&
+          !value.includes("-.") &&
+          !/^\d+\.\d+\.\d+\.\d+$/.test(value)
+        );
+      }
+      function createBucket() {
+        openAction({
+          title: "Create bucket",
+          description: "A bucket is a home for your files and folders.",
+          fields: [
+            {
+              name: "name",
+              label: "Bucket name",
+              placeholder: "e.g. project-assets",
+              help: "3–63 characters. Use lowercase letters, numbers, periods, and hyphens.",
+              maxLength: 63,
+            },
+          ],
+          submit: "Create bucket",
+          action: async ({ name }) => {
+            name = name.trim();
+            if (!bucketValid(name))
+              throw new Error(
+                "Invalid bucket name. Use lowercase letters and follow the naming guidelines.",
+              );
+            if (state.buckets.some((b) => b.name === name))
+              throw new Error(
+                "A bucket with this name already exists. Choose another name.",
+              );
+            await request("/" + encodeURIComponent(name), { method: "PUT" });
+            await loadBuckets(name);
+            notify("Bucket “" + name + "” created.");
+          },
+        });
+      }
+      function createFolder() {
+        if (!state.bucket) return;
+        const bucket = state.bucket,
+          prefix = state.prefix;
+        openAction({
+          title: "New folder",
+          description: "Location: " + bucket + "/" + prefix,
+          fields: [
+            {
+              name: "name",
+              label: "Folder name",
+              placeholder: "e.g. documents",
+            },
+          ],
+          submit: "New folder",
+          action: async ({ name }) => {
+            name = name.trim();
+            if (!name || name.includes("/") || name === "." || name === "..")
+              throw new Error("Folder names cannot contain / or be . or ..");
+            const key = prefix + name + "/";
+            if (state.items.some((item) => item.key === key))
+              throw new Error("A folder with this name already exists.");
+            await request(objectPath(bucket, key), {
+              method: "PUT",
+              headers: { "Content-Type": "application/x-directory" },
+              body: "",
+            });
+            await navigate(bucket, prefix, true);
+            notify("Folder created.");
+          },
+        });
+      }
+      function rename(key) {
+        if (!state.bucket) return;
+        const bucket = state.bucket,
+          prefix = state.prefix,
+          folder = key.endsWith("/");
+        openAction({
+          title: folder ? "Rename folder" : "Rename file",
+          description: "Current name: " + key,
+          fields: [
+            {
+              name: "name",
+              label: "New name",
+              value: key.slice(prefix.length).replace(/\/$/, ""),
+            },
+          ],
+          submit: "Rename",
+          action: async ({ name }) => {
+            name = name.trim();
+            if (!name || name.includes("/") || name === "." || name === "..")
+              throw new Error("Names cannot contain / or be . or ..");
+            const dest = prefix + name + (folder ? "/" : "");
+            if (dest === key) throw new Error("Choose a different name.");
+            if (state.items.some((item) => item.key === dest))
+              throw new Error(
+                "An item with this name already exists. Choose another name.",
+              );
+            await request("/_rename", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                bucket,
+                sourceKey: key,
+                destinationKey: dest,
+              }),
+            });
+            await navigate(bucket, prefix, true);
+            notify("Renamed successfully.");
+          },
+        });
+      }
+      function setClipboard(action) {
+        if (!state.selected.size) return;
+        state.clipboard = {
+          action,
+          bucket: state.bucket,
+          keys: [...state.selected],
+        };
+        state.selected.clear();
+        renderItems();
+        notify(
+          "Open a destination folder in this bucket, then select “Paste here”.",
+        );
+      }
+      function paste() {
+        const clip = state.clipboard;
+        if (!clip || state.bucket !== clip.bucket) return;
+        const bucket = state.bucket,
+          prefix = state.prefix;
+        const operations = clip.keys.map((key) => ({
+          sourceKey: key,
+          destinationKey:
+            prefix +
+            key.split("/").filter(Boolean).pop() +
+            (key.endsWith("/") ? "/" : ""),
+        }));
+        if (
+          operations.some(
+            (op) =>
+              op.sourceKey === op.destinationKey ||
+              (op.sourceKey.endsWith("/") &&
+                op.destinationKey.startsWith(op.sourceKey)),
+          )
+        )
+          return notify(
+            "Choose a different destination, outside the source folder.",
+            true,
+          );
+        const conflicts = operations.filter((op) =>
+          state.items.some((item) => item.key === op.destinationKey),
+        );
+        openAction({
+          title:
+            (clip.action === "move" ? "Move " : "Copy ") +
+            operations.length +
+            " items",
+          description:
+            "Destination: " +
+            bucket +
+            "/" +
+            prefix +
+            (conflicts.length
+              ? "\nName conflicts: " +
+                conflicts.length +
+                " items. Existing data will be overwritten."
+              : "") +
+            "\n" +
+            clip.keys.join("\n"),
+          submit: conflicts.length
+            ? "Confirm overwrite"
+            : clip.action === "move"
+              ? "Move here"
+              : "Copy here",
+          danger: !!conflicts.length,
+          action: async () => {
+            await request("/_batch", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ bucket, action: clip.action, operations }),
+            });
+            state.clipboard = null;
+            await navigate(bucket, prefix, true);
+            notify(clip.action === "move" ? "Items moved." : "Items copied.");
+          },
+        });
+      }
+      function deleteSelected() {
+        if (!state.selected.size) return;
+        const bucket = state.bucket,
+          prefix = state.prefix,
+          keys = [...state.selected];
+        openAction({
+          title: "Delete " + keys.length + " items?",
+          description:
+            "Selected files and all contents of selected folders will be permanently deleted.\n" +
+            keys.slice(0, 10).join("\n") +
+            (keys.length > 10
+              ? "\n… plus " + (keys.length - 10) + " items"
+              : ""),
+          submit: "Delete items",
+          danger: true,
+          action: async () => {
+            const targets = new Set();
+            for (const key of keys) {
+              targets.add(key);
+              if (key.endsWith("/")) {
+                const { contents } = await listAll(bucket, key, "");
+                for (const item of contents) targets.add(item.key);
+              }
+            }
+            let failed = 0;
+            for (const key of targets) {
+              try {
+                await request(objectPath(bucket, key), { method: "DELETE" });
+              } catch {
+                failed++;
+              }
+            }
+            await navigate(bucket, prefix, true);
+            if (failed)
+              throw new Error(
+                "Deleted " +
+                  (targets.size - failed) +
+                  " files. Failed to delete " +
+                  failed +
+                  " files. Close this dialog and check the list before trying again.",
+              );
+            notify("Deleted " + targets.size + " files.");
+          },
+        });
+      }
+      function deleteBucket() {
+        if (!state.bucket) return;
+        const bucket = state.bucket;
+        openAction({
+          title: "Delete bucket?",
+          description:
+            "Only empty buckets can be deleted, including files in subfolders.\nType “" +
+            bucket +
+            "” to confirm.",
+          fields: [{ name: "confirm", label: "Bucket name" }],
+          submit: "Delete bucket",
+          danger: true,
+          action: async (values) => {
+            if (values.confirm !== bucket)
+              throw new Error("The bucket name does not match.");
+            await request("/" + encodeURIComponent(bucket), {
+              method: "DELETE",
+            });
+            if (state.clipboard?.bucket === bucket) state.clipboard = null;
+            state.bucket = null;
+            state.items = [];
+            await loadBuckets();
+            notify("Bucket deleted.");
+          },
+        });
+      }
+      function settings() {
+        openAction({
+          title: "Connection settings",
+          description:
+            "Endpoint: " +
+            endpoint +
+            "\nEnter the access key ID configured on the server.",
+          fields: [
+            {
+              name: "key",
+              label: "Access key ID",
+              value: accessKey,
+              help: "Stored only for this browser session.",
+            },
+          ],
+          submit: "Save and connect",
+          action: async ({ key }) => {
+            const previous = accessKey;
+            accessKey = key.trim();
+            if (!accessKey) {
+              accessKey = previous;
+              throw new Error("Enter an access key ID.");
+            }
+            try {
+              await request("/");
+            } catch (error) {
+              accessKey = previous;
+              throw error;
+            }
+            try {
+              sessionStorage.setItem("s3lite-access-key", accessKey);
+            } catch {}
+            await loadBuckets();
+            notify("Connected with the new access key.");
+          },
+        });
+      }
+      async function download(bucket, key) {
+        try {
+          const response = await request(objectPath(bucket, key));
+          const blob = await response.blob();
+          const url = URL.createObjectURL(blob);
+          const link = document.createElement("a");
+          link.href = url;
+          link.download = key.split("/").pop() || "download";
+          document.body.append(link);
+          link.click();
+          link.remove();
+          setTimeout(() => URL.revokeObjectURL(url), 30000);
+          notify("Download started: “" + link.download + "”.");
+        } catch (error) {
+          notify(error.message, true);
+        }
+      }
+      function cleanupPreview() {
+        state.previewId++;
+        if (state.previewURL) URL.revokeObjectURL(state.previewURL);
+        state.previewURL = null;
+        $("previewContent")
+          .querySelectorAll("video,audio")
+          .forEach((el) => {
+            el.pause();
+            el.removeAttribute("src");
+            el.load();
+          });
+        $("previewContent").replaceChildren();
+      }
+      function showPreviewShell(item) {
+        cleanupPreview();
+        state.previewKey = item.key;
+        state.previewBucket = state.bucket;
+        $("previewTitle").textContent = item.key.split("/").pop() || item.key;
+        $("previewMeta").textContent =
+          bytes(item.size) + " · " + date(item.modified);
+        $("previewContent").textContent = "Loading preview…";
+        if (!$("previewDialog").open) $("previewDialog").showModal();
+        return state.previewId;
+      }
+      async function preview(item) {
+        const bucket = state.bucket;
+        const id = showPreviewShell(item);
+        try {
+          if (item.size === 0) {
+            $("previewContent").textContent = "Empty file (0 bytes)";
+            return;
+          }
+          if (item.size > 20 * 1024 * 1024) {
+            $("previewContent").textContent =
+              "This file is larger than 20 MB. Download it to view its contents.";
+            return;
+          }
+          const response = await request(objectPath(bucket, item.key), {
+            headers: { Range: "bytes=0-1048575" },
+          });
+          const type = (response.headers.get("content-type") || "").split(
+            ";",
+          )[0];
+          if (id !== state.previewId) return;
+          const isText =
+            !type.startsWith("image/") &&
+            (type.startsWith("text/") || /json|xml|javascript|yaml/.test(type));
+          if (isText) {
+            const pre = document.createElement("pre");
+            pre.textContent = await response.text();
+            if (id !== state.previewId) return;
+            $("previewContent").replaceChildren(pre);
+            if (item.size > 1048576) {
+              const note = document.createElement("p");
+              note.className = "muted";
+              note.textContent =
+                "Showing the first 1 MB. Download to view the full file.";
+              $("previewContent").prepend(note);
+            }
+            return;
+          }
+          await response.body?.cancel();
+          if (!/^(image|audio|video)\//.test(type)) {
+            $("previewContent").textContent =
+              "Preview is not available for this file type. Download it to open.";
+            return;
+          }
+          const full = await request(objectPath(bucket, item.key));
+          const blob = await full.blob();
+          if (id !== state.previewId) return;
+          const url = URL.createObjectURL(blob);
+          state.previewURL = url;
+          const element = document.createElement(
+            type.startsWith("image/")
+              ? "img"
+              : type.startsWith("audio/")
+                ? "audio"
+                : "video",
+          );
+          element.src = url;
+          if (element.tagName === "IMG") element.alt = item.key;
+          else element.controls = true;
+          element.onerror = () => {
+            if (id === state.previewId)
+              $("previewContent").textContent =
+                "Unable to display the preview. Please download the file.";
+          };
+          $("previewContent").replaceChildren(element);
+        } catch (error) {
+          if (id === state.previewId)
+            $("previewContent").textContent = error.message;
+        }
+      }
+      function details(item) {
+        showPreviewShell(item);
+        const dl = document.createElement("dl");
+        dl.className = "details";
+        for (const [label, value] of [
+          ["Object key", item.key],
+          ["Bucket", state.bucket],
+          [
+            "Size",
+            bytes(item.size) + " (" + item.size.toLocaleString() + " bytes)",
+          ],
+          ["Last modified", date(item.modified)],
+          ["ETag", item.etag || "—"],
+          ["S3 URI", "s3://" + state.bucket + "/" + item.key],
+        ]) {
+          const dt = document.createElement("dt");
+          dt.textContent = label;
+          const dd = document.createElement("dd");
+          dd.textContent = value;
+          dl.append(dt, dd);
+        }
+        $("previewContent").replaceChildren(dl);
+        const renameButton = document.createElement("button");
+        renameButton.className = "btn";
+        renameButton.style.marginTop = "18px";
+        renameButton.textContent = "Rename file";
+        renameButton.onclick = () => {
+          $("previewDialog").close();
+          rename(item.key);
+        };
+        $("previewContent").append(renameButton);
+      }
+      function renderUploads() {
+        const list = $("uploadList");
+        list.replaceChildren();
+        let complete = 0;
+        for (const item of state.uploads) {
+          const li = document.createElement("li");
+          li.className =
+            "upload-item" + (item.status === "failed" ? " failed" : "");
+          const name = document.createElement("span");
+          name.className = "upload-name";
+          name.textContent = item.file.name;
+          name.title = item.bucket + "/" + item.key;
+          const status = document.createElement("span");
+          status.className = "upload-state";
+          status.textContent =
+            item.status === "done"
+              ? "Complete"
+              : item.status === "failed"
+                ? "Failed"
+                : item.status === "uploading"
+                  ? item.percent + "%"
+                  : "Queued";
+          if (item.status === "done" || item.status === "failed") complete++;
+          const progress = document.createElement("progress");
+          progress.max = 100;
+          progress.value = item.status === "done" ? 100 : item.percent;
+          progress.setAttribute("aria-label", "Uploading " + item.file.name);
+          li.append(name, status, progress);
+          if (item.error) {
+            const error = document.createElement("small");
+            error.textContent = item.error;
+            li.append(error);
+          }
+          list.append(li);
+        }
+        $("uploadTitle").textContent = state.uploading
+          ? "Uploading " + complete + " / " + state.uploads.length
+          : "Uploads complete · " +
+            state.uploads.filter((i) => i.status === "done").length +
+            " / " +
+            state.uploads.length +
+            " files";
+        $("closeUploadsBtn").disabled = state.uploading;
+        $("retryUploadsBtn").hidden =
+          state.uploading || !state.uploads.some((i) => i.status === "failed");
+        $("uploadPanel").hidden = !state.uploads.length;
+      }
+      function uploadOne(item) {
+        return new Promise((resolve) => {
+          const xhr = new XMLHttpRequest();
+          xhr.open("PUT", endpoint + objectPath(item.bucket, item.key));
+          xhr.setRequestHeader("Authorization", headers().Authorization);
+          xhr.setRequestHeader(
+            "Content-Type",
+            item.file.type || "application/octet-stream",
+          );
+          xhr.timeout = 300000;
+          item.status = "uploading";
+          item.error = "";
+          item.percent = 0;
+          renderUploads();
+          xhr.upload.onprogress = (event) => {
+            if (event.lengthComputable) {
+              item.percent = Math.min(
+                99,
+                Math.round((event.loaded / event.total) * 100),
+              );
+              renderUploads();
+            }
+          };
+          const fail = (message) => {
+            item.status = "failed";
+            item.error = message;
+            renderUploads();
+            resolve();
+          };
+          xhr.onload = () => {
+            if (xhr.status >= 200 && xhr.status < 300) {
+              item.status = "done";
+              item.percent = 100;
+              renderUploads();
+              resolve();
+            } else {
+              let message = "HTTP " + xhr.status;
+              try {
+                message = textOf(xml(xhr.responseText), "Message") || message;
+              } catch {}
+              fail(message);
+            }
+          };
+          xhr.onerror = () =>
+            fail("Connection failed. Check your network and try again.");
+          xhr.ontimeout = () => fail("Upload timed out. Please try again.");
+          xhr.onabort = () => fail("Upload canceled.");
+          xhr.send(item.file);
+        });
+      }
+      async function runUploads(items) {
+        state.busy = true;
+        state.uploading = true;
+        updateControls();
+        renderUploads();
+        try {
+          for (const item of items) await uploadOne(item);
+        } finally {
+          state.uploading = false;
+          state.busy = false;
+          renderUploads();
+          if (state.bucket) await navigate(state.bucket, state.prefix, true);
+          const failed = items.filter(
+            (item) => item.status === "failed",
+          ).length;
+          notify(
+            failed
+              ? failed + " uploads failed. Review the details below and retry."
+              : "Uploaded " + items.length + " files",
+            !!failed,
+          );
+          updateControls();
+        }
+      }
+      function handleUploads(files) {
+        if (!state.bucket || state.busy || state.loading || !files.length)
+          return;
+        const bucket = state.bucket,
+          prefix = state.prefix;
+        const items = Array.from(files).map((file) => ({
+          file,
+          bucket,
+          key: prefix + file.name,
+          status: "waiting",
+          percent: 0,
+          error: "",
+        }));
+        const duplicates = items.filter((item) =>
+          state.items.some((existing) => existing.key === item.key),
+        );
+        const start = () => {
+          state.uploads = items;
+          return runUploads(items);
+        };
+        $("fileInput").value = "";
+        if (duplicates.length) {
+          openAction({
+            title: "Existing files: " + duplicates.length + " files",
+            description:
+              "Existing files will be overwritten by the new uploads.\n" +
+              duplicates.map((i) => i.file.name).join("\n"),
+            submit: "Upload and overwrite",
+            danger: true,
+            action: start,
+          });
+        } else start();
+      }
+      $("createBucketBtn").onclick = createBucket;
+      $("settingsBtn").onclick = settings;
+      $("errorSettingsBtn").onclick = settings;
+      $("retryBtn").onclick = () => loadBuckets();
+      $("bucketSearch").oninput = renderBuckets;
+      $("refreshBtn").onclick = () => loadBuckets();
+      $("newFolderBtn").onclick = createFolder;
+      $("uploadBtn").onclick = $("dropBrowseBtn").onclick = () =>
+        $("fileInput").click();
+      $("fileInput").onchange = (event) => handleUploads(event.target.files);
+      $("objectSearch").oninput = () => {
+        state.selected.clear();
+        renderItems();
+      };
+      $("sortSelect").onchange = renderItems;
+      $("goUpBtn").onclick = () => {
+        const trimmed = state.prefix.slice(0, -1);
+        const slash = trimmed.lastIndexOf("/");
+        navigate(state.bucket, slash < 0 ? "" : trimmed.slice(0, slash + 1));
+      };
+      $("selectAllCheckbox").onchange = (event) => {
+        for (const item of visibleItems())
+          event.target.checked
+            ? state.selected.add(item.key)
+            : state.selected.delete(item.key);
+        renderItems();
+      };
+      $("clearSelectionBtn").onclick = () => {
+        state.selected.clear();
+        renderItems();
+      };
+      $("copyBtn").onclick = () => setClipboard("copy");
+      $("cutBtn").onclick = () => setClipboard("move");
+      $("pasteBtn").onclick = paste;
+      $("clearClipboardBtn").onclick = () => {
+        state.clipboard = null;
+        updateControls();
+      };
+      $("renameBtn").onclick = () => rename([...state.selected][0]);
+      $("deleteObjectBtn").onclick = deleteSelected;
+      $("deleteBucketBtn").onclick = deleteBucket;
+      $("dialogClose").onclick = $("dialogCancel").onclick = closeAction;
+      $("previewClose").onclick = $("previewDone").onclick = () =>
+        $("previewDialog").close();
+      $("previewDialog").addEventListener("close", cleanupPreview);
+      $("previewDownload").onclick = () =>
+        download(state.previewBucket, state.previewKey);
+      $("closeUploadsBtn").onclick = () => {
+        state.uploads = [];
+        renderUploads();
+      };
+      $("retryUploadsBtn").onclick = () =>
+        runUploads(state.uploads.filter((item) => item.status === "failed"));
+      let dragDepth = 0;
+      const workspace = $("workspace");
+      workspace.addEventListener("dragenter", (event) => {
+        event.preventDefault();
+        if (
+          event.dataTransfer.types.includes("Files") &&
+          state.bucket &&
+          !state.busy &&
+          !state.loading
+        ) {
+          dragDepth++;
+          workspace.classList.add("dragging");
+        }
+      });
+      workspace.addEventListener("dragover", (event) => {
+        event.preventDefault();
+        event.dataTransfer.dropEffect =
+          state.bucket && !state.busy ? "copy" : "none";
+      });
+      workspace.addEventListener("dragleave", (event) => {
+        event.preventDefault();
+        if (--dragDepth <= 0) {
+          dragDepth = 0;
+          workspace.classList.remove("dragging");
+        }
+      });
+      workspace.addEventListener("drop", (event) => {
+        event.preventDefault();
+        dragDepth = 0;
+        workspace.classList.remove("dragging");
+        handleUploads(event.dataTransfer.files);
+      });
+      window.addEventListener("dragover", (event) => {
+        if (event.dataTransfer.types.includes("Files")) event.preventDefault();
+      });
+      window.addEventListener("drop", (event) => {
+        if (event.dataTransfer.types.includes("Files")) event.preventDefault();
+      });
+      window.addEventListener("beforeunload", (event) => {
+        if (state.uploading) {
+          event.preventDefault();
+          event.returnValue = "";
+        }
+      });
+      document.addEventListener("keydown", (event) => {
+        if (
+          event.key === "/" &&
+          !["INPUT", "TEXTAREA", "SELECT"].includes(
+            document.activeElement.tagName,
+          ) &&
+          !document.querySelector("dialog[open]")
+        ) {
+          event.preventDefault();
+          $("objectSearch").focus();
+        }
+      });
+      renderWorkspace();
+      loadBuckets();
     </script>
-</body>
+  </body>
 </html>

@@ -1,20 +1,30 @@
 {
   "name": "s3-compatible-server",
   "version": "1.0.0",
-  "description": "A Node.js S3-compatible server using SQLite for metadata and Base64 object storage.",
+  "description": "A lightweight S3-compatible development server with SQLite metadata and two storage modes.",
   "main": "s3_server.js",
   "scripts": {
     "start": "node s3_server.js",
-    "test": "jest"
+    "test": "jest --runInBand",
+    "check": "node --check s3_server.js && node --check s3_client.js",
+    "test:unit": "jest --runInBand s3_server.unit.test.js",
+    "test:integration": "jest --runInBand s3_server.test.js"
   },
   "dependencies": {
-    "better-sqlite3": "^11.0.0",
-    "dotenv": "^16.4.5",
-    "express": "^4.19.2",
+    "better-sqlite3": "^13.0.3",
+    "dotenv": "^18.0.9",
+    "express": "^5.3.0",
     "xml": "^1.0.1"
   },
   "devDependencies": {
-    "@aws-sdk/client-s3": "^3.583.0",
-    "jest": "^29.7.0"
+    "@aws-sdk/client-s3": "^3.1161.0",
+    "jest": "^30.5.2"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "overrides": {
+    "glob": "^14.0.3",
+    "minimatch": "^11.0.4"
   }
 }

@@ -1,21 +1,12 @@
-# Use a lightweight Node.js base image
-FROM node:20-alpine
-
-# Set the working directory inside the container
+FROM node:26-bookworm-slim
 WORKDIR /app
-
-# Copy package.json and package-lock.json (if present) to install dependencies
-COPY package*.json ./
-
-# Install application dependencies, including native bindings for better-sqlite3
-RUN npm install --production
-
-# Copy the rest of the application code
-# This includes s3_server.js and the test files
-COPY . .
-
-# Expose the application port (matching the default PORT in .env)
+ENV NODE_ENV=production
+COPY package.json package-lock.json ./
+RUN npm ci --omit=dev && npm cache clean --force
+COPY --chown=node:node s3_server.js s3lite_admin.html ./
+RUN mkdir -p db_data file_storage_data && chown -R node:node /app
+USER node
 EXPOSE 9000
-
-# The default command to run the server
+HEALTHCHECK --interval=30s --timeout=3s --start-period=10s \
+  CMD node -e "fetch('http://127.0.0.1:'+(process.env.PORT||9000)+'/_health').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"
 CMD ["node", "s3_server.js"]

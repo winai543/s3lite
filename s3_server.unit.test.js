@@ -9,8 +9,10 @@ const crypto = require('crypto');
 jest.mock('fs/promises');
 jest.mock('better-sqlite3');
 
+process.env.STORAGE_MODE = 'BASE64_SQLITE';
 const Database = require('better-sqlite3');
 const {
+    closeDBConnections,
     handleCreateBucket,
     handlePutObject,
     handleGetObject,
@@ -26,6 +28,7 @@ const getMockRes = () => {
     res.send = jest.fn().mockReturnValue(res);
     res.type = jest.fn().mockReturnValue(res);
     res.set = jest.fn().mockReturnValue(res);
+    res.setHeader = jest.fn().mockReturnValue(res);
     res.end = jest.fn().mockReturnValue(res);
     return res;
 };
@@ -81,7 +84,9 @@ describe('S3 Server Unit Tests', () => {
 
     beforeEach(() => {
         // Clear all mocks before each test
+        closeDBConnections();
         jest.clearAllMocks();
+        jest.spyOn(require('fs'), 'existsSync').mockReturnValue(true);
         mockDbInstances.clear();
         // Set default mock for fs.access to resolve (file exists)
         fs.access.mockResolvedValue(undefined);
@@ -102,7 +107,8 @@ describe('S3 Server Unit Tests', () => {
 
             expect(fs.copyFile).toHaveBeenCalledWith(
                 expect.stringContaining('template.db'),
-                expect.stringContaining('new-bucket_metadata.db')
+                expect.stringContaining('new-bucket_metadata.db'),
+                require('fs').constants.COPYFILE_EXCL
             );
             expect(res.status).toHaveBeenCalledWith(200);
             expect(res.end).toHaveBeenCalled();
@@ -214,7 +220,7 @@ describe('S3 Server Unit Tests', () => {
             expect(mockDb.preparedStatements.get.get).toHaveBeenCalledWith(key);
             expect(res.status).toHaveBeenCalledWith(200);
             expect(res.send).toHaveBeenCalledWith(Buffer.from(content));
-            expect(res.set).toHaveBeenCalledWith('Content-Type', 'text/plain');
+            expect(res.setHeader).toHaveBeenCalledWith('Content-Type', 'text/plain');
             expect(res.set).toHaveBeenCalledWith('Content-Length', content.length);
         });
     });

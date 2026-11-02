@@ -1,0 +1,10 @@
+node_modules
+.git
+.env
+.env.*
+db_data
+file_storage_data
+coverage
+*.log
+.DS_Store
+*.test.js

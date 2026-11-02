@@ -1,155 +1,125 @@
-S3lite - S3 Compatible Server (Node.js & sqlite)
-====================================================
+# S3Lite
 
-**⚠️ WARNING: NOT FOR PRODUCTION USE ⚠️**
-This server is designed for local development and testing purposes only. It is NOT recommended for use in a production environment due to simplified security, error handling, and lack of advanced features.
+Lightweight S3-compatible object storage for local development and testing, built with Node.js, Express 5 and better-sqlite3.
 
+## Quick start
 
-This project provides a simple, self-contained server implementation that mimics the basic API functionality of AWS S3. It uses Node.js with Express.js and the stable, synchronous `sqlite` library for object metadata storage.
+Requires Node.js 22 or newer. The Docker image uses Node.js 26 LTS.
 
-**Data Storage Modes:** The server supports two modes for storing object content, configurable via the `.env` file:
-
-1.  **BASE64\_SQLITE:** Stores object content (Base64 encoded) directly inside the SQLite database file. (Limited by Node.js memory and performance).
-    
-2.  **PHYSICAL\_FILE:** Stores object content as physical files on the host disk and uses SQLite only for metadata indexing. (Recommended for larger files/better performance).
-    
-
-🚀 Getting Started (Using Docker Compose)
------------------------------------------
-
-The easiest way to run this project is using Docker Compose, which handles all dependencies and environment setup.
-
-### Prerequisites
-
-1.  Docker and Docker Compose installed.
-    
-2.  Node.js (for running tests outside the container).
-    
-
-### Setup and Run
-
-1.  **Configure Environment:** Create or edit the `.env` file in the project root to set your configuration. (See **Configuration** section below).
-    
-2.  **Build and Run:** Execute the following command in the project root directory:
-    
-        docker compose up -d
-        
-    
-    This command builds the Docker image, starts the container, and maps port `9000`.
-    
-3.  **Check Status:** Verify the server is running:
-    
-        docker compose logs -f
-        
-    
-
-⚙️ Configuration (`.env`)
--------------------------
-
-You must create a `.env` file to configure server behavior, storage paths, and security credentials.
-
-    # --- Server and Security Configuration ---
-    PORT=9000
-    
-    # Credentials for the S3 client to use
-    ACCESS_KEY_ID=test-access-key
-    SECRET_ACCESS_KEY=test-secret-key
-    
-    # --- Storage Configuration ---
-    # Options: BASE64_SQLITE (default) | PHYSICAL_FILE
-    STORAGE_MODE=PHYSICAL_FILE 
-    
-    # Folder to store the SQLite DB files (metadata, one file per bucket)
-    DB_ROOT=db_data
-    
-    # Folder to store physical object files (only used if STORAGE_MODE=PHYSICAL_FILE)
-    FILE_STORAGE_ROOT=file_storage_data
-    
-    # --- Limits ---
-    # Max size of a single object (enforced by Express body parser)
-    MAX_FILE_SIZE_MB=100
-    
-    # Max number of objects allowed in any single bucket
-    MAX_OBJECT_COUNT=10000
-    
-🎛️ การใช้งานผ่าน CLI (aws-cli)
-------------------------------------
-
-คุณสามารถใช้ `aws-cli` เพื่อจัดการ Object ใน S3Lite ได้โดยการตั้งค่าโปรไฟล์ใหม่
-
-### 1. ตั้งค่าโปรไฟล์
-
-สร้างหรือแก้ไขไฟล์ `~/.aws/config`:
-
-```ini
-[profile s3lite]
-region = us-east-1
-s3 =
-    addressing_style = path
-s3api =
-    endpoint_url = http://localhost:9000
+```sh
+cp .env.example .env
+npm ci
+npm start
 ```
 
-สร้างหรือแก้ไขไฟล์ `~/.aws/credentials` (ใช้ Key ให้ตรงกับใน `.env`):
+Open <http://localhost:9000/_admin>. Use **Connection settings** in the sidebar to enter your server's `ACCESS_KEY_ID`; the browser remembers it for the current session. The Admin uses the origin it was opened from, including custom ports and HTTPS proxies.
 
-```ini
-[s3lite]
-aws_access_key_id = test-access-key
-aws_secret_access_key = test-secret-key
+Alternatively:
+
+```sh
+cp .env.example .env
+# Edit .env as needed before starting.
+docker compose up -d --build
+docker compose logs -f
 ```
 
-### 2. ตัวอย่างคำสั่ง
+Compose binds to localhost and persists data in `db_data/` and `file_storage_data/`. On Linux, bind-mounted directories must be writable by container user UID 1000. The image excludes credentials, local databases and node_modules from its build context. Check readiness with `GET /_health`.
 
-หลังจากตั้งค่าโปรไฟล์แล้ว คุณสามารถใช้คำสั่ง `aws s3` ได้โดยเพิ่ม `--profile s3lite` ต่อท้าย
+## Configuration
 
-*   **แสดง Bucket ทั้งหมด:**
-    `aws s3 ls --profile s3lite`
-*   **สร้าง Bucket:**
-    `aws s3 mb s3://my-new-bucket --profile s3lite`
-*   **อัปโหลดไฟล์:**
-    `aws s3 cp my-local-file.txt s3://my-new-bucket/my-remote-file.txt --profile s3lite`
-*   **แสดง Object ใน Bucket:**
-    `aws s3 ls s3://my-new-bucket/ --profile s3lite`
-*   **ดาวน์โหลดไฟล์:**
-    `aws s3 cp s3://my-new-bucket/my-remote-file.txt ./ --profile s3lite`
-*   **ลบ Object:**
-    `aws s3 rm s3://my-new-bucket/my-remote-file.txt --profile s3lite`
+Copy `.env.example` and adjust these variables:
 
-🧪 Testing
-----------
+- `HOST`: listen address, default `0.0.0.0`. Use `127.0.0.1` for local access outside Docker.
+- `PORT`: listen port, default `9000`.
+- `ACCESS_KEY_ID`: accepted development access key, default `test-access-key`.
+- `SECRET_ACCESS_KEY`: supplied to S3 clients; the server does **not** verify signatures or this secret.
+- `STORAGE_MODE`: `BASE64_SQLITE` (default) or `PHYSICAL_FILE` (used in the example).
+- `DB_ROOT`: metadata directory, default `db_data`.
+- `FILE_STORAGE_ROOT`: content directory for physical mode, default `file_storage_data`.
+- `MAX_FILE_SIZE_MB`: positive integer upload limit, default `100`.
+- `MAX_OBJECT_COUNT`: positive integer per-bucket object limit, default `10000`. Overwriting an existing key is allowed at the limit.
 
-The project includes an integration test suite (`s3_server.test.js`) that uses the real AWS SDK v3 to communicate with the server, ensuring S3 compatibility.
+Each bucket has a separate SQLite database using WAL mode. Physical mode stores new content under opaque filenames; keys such as `folder`, `folder/`, and `folder/file.txt` can coexist. Existing physical file paths in metadata remain readable. Keep the same storage mode and absolute storage location when reopening existing data; changing modes does not migrate content. Back up both metadata and physical content with the server stopped.
 
-### Running Tests
+## Admin console
 
-1.  **Install Node Dependencies:** If testing outside the container, ensure dependencies are installed (including `jest`):
-    
-        npm install
-        
-    
-2.  **Run Tests:** Make sure the S3 server is running (via `docker compose up -d` or `npm start`):
-    
-        npm test
-        
-    
+The responsive English console is served from `/_admin` with no external fonts, scripts or CDN dependencies.
 
-💡 How it Works
----------------
+- Select or search buckets in the sidebar; create new buckets with inline name validation.
+- Navigate folders using breadcrumbs or the parent-folder button. Search applies to the current folder; sort by name, last modified, or size. Summary cards describe the current folder, not recursive bucket totals.
+- Upload multiple files with the file picker or drag and drop. Each file has progress and error details; retry failed uploads without re-uploading completed files. Existing filenames require confirmation before overwrite.
+- Select rows to copy, move, rename or delete. The clipboard retains its source bucket and only permits paste within that bucket. Copy/move conflicts require confirmation; rename rejects an existing destination name.
+- Preview text (up to the first 1 MB), images, audio and video. Media previews are limited to 20 MB; larger files and unsupported formats can be downloaded. File details include size, last modified time, ETag and S3 URI.
+- Destructive actions use confirmation dialogs. Bucket deletion requires typing its name and the bucket must be empty. Errors stay visible and settings can be corrected without reloading the page.
 
-The server simulates S3 architecture by:
+## AWS CLI
 
-*   **Routing:** Uses Express middleware to resolve S3 Path Style URLs (`/:bucket/:key`).
-    
-*   **Database (sqlite):** A separate `.db` file is created for each S3 bucket, storing all object metadata and content (in Base64 mode).
-    
-*   **Initialization:** On startup, a `template.db` is created with the necessary `Objects` schema, and new buckets are created by copying this template file.
-    
-*   **Concurrency:** The use of the synchronous `sqlite` library and WAL mode significantly improves stability and prevents the I/O blocking issues often encountered with other asynchronous SQLite libraries.
+Configure development credentials:
 
+```sh
+aws configure --profile s3lite
+# Access key: test-access-key (or your ACCESS_KEY_ID)
+# Secret key: test-secret-key
+# Region: us-east-1
+```
 
-📄 Licensing & Credits
------------------------
+Supply the endpoint explicitly for both `s3` and `s3api` commands:
 
-Developer: Winai Reungjam
+```sh
+aws --profile s3lite --endpoint-url http://localhost:9000 s3 mb s3://my-bucket
+aws --profile s3lite --endpoint-url http://localhost:9000 s3 cp ./README.md s3://my-bucket/docs/README.md
+aws --profile s3lite --endpoint-url http://localhost:9000 s3 ls s3://my-bucket/ --recursive
+aws --profile s3lite --endpoint-url http://localhost:9000 s3 cp s3://my-bucket/docs/README.md ./download.md
+aws --profile s3lite --endpoint-url http://localhost:9000 s3 rm s3://my-bucket/docs/README.md
+aws --profile s3lite --endpoint-url http://localhost:9000 s3 rb s3://my-bucket
+```
 
-License: MIT License
+For files above the AWS CLI multipart threshold, configure a higher `s3.multipart_threshold` within the server upload limit. Multipart uploads are not implemented.
+
+## JavaScript SDK
+
+```js
+const { S3Client, PutObjectCommand } = require('@aws-sdk/client-s3');
+const client = new S3Client({
+  region: 'us-east-1',
+  endpoint: 'http://localhost:9000',
+  forcePathStyle: true,
+  credentials: { accessKeyId: 'test-access-key', secretAccessKey: 'test-secret-key' },
+});
+await client.send(new PutObjectCommand({
+  Bucket: 'my-bucket', Key: 'hello.txt', Body: 'Hello', ContentType: 'text/plain',
+}));
+client.destroy();
+```
+
+## Supported operations
+
+- Bucket create, list, HEAD and delete; nonempty buckets return `409`, missing buckets return `404`.
+- Object PUT, GET, HEAD and DELETE; binary and empty objects, quoted MD5 ETags, single byte ranges (`206`/`416`).
+- List objects with literal, case-sensitive prefixes, delimiters, `max-keys`, `start-after` and continuation tokens. Each page contains at most 1000 entries; the Admin loads all pages.
+- Admin upload/download, folder navigation, preview, rename, copy and move. `POST /_rename` and `POST /_batch` require the same development authorization header as S3 operations.
+- Batch operations validate all sources, stage physical copies, and commit metadata in one SQLite transaction. Failed batches clean staged copies; operations with overlapping source/destination keys are rejected.
+
+This is a development emulator. Authorization checks the access key ID only, including the legacy `AWSAccessKeyId` query parameter. It does not provide real AWS Signature V4 authentication, IAM policies, multipart uploads, versioning, encryption, checksum validation, conditional requests or complete S3 parity. Uploads/downloads are buffered in memory. Batch metadata transactions do not provide crash-atomic filesystem changes or isolation from concurrent requests. Use on a trusted local network.
+
+## Checks
+
+```sh
+npm run check
+npm test
+npm run test:unit
+npm run test:integration
+npm audit --omit=dev
+```
+
+Tests start their own server on an ephemeral localhost port and use temporary directories for **both storage modes**. They never delete application data or require a running server. Regression tests cover missing buckets, pagination, literal prefixes, ETags, ranges, limits, folder markers and authenticated copy/move. CI runs checks on Node.js 22, 24 and 26.
+
+### Jest dependency advisories
+
+`package.json` overrides `glob` to `^14.0.3` and `minimatch` to `^11.0.4` because Jest 30.5.2 and its coverage tooling still request affected versions. Both normal tests and coverage runs must pass when changing these overrides. Remove the overrides when upstream dependencies adopt patched versions.
+
+One unresolved advisory remains in `deepmerge@4.3.1`, used by Jest configuration merging: [GHSA-gcqx-w48m-w2h4](https://github.com/advisories/GHSA-gcqx-w48m-w2h4). There is no published patched version as of this update. npm reports this single root issue against five packages in the Jest dependency chain, all Low severity. It affects development dependencies only. The advisory remains visible in `npm audit`; no audit exclusions or package downgrades are used.
+
+## License
+
+MIT. Author: Winai Reungjam.

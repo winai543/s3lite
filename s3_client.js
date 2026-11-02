@@ -12,13 +12,14 @@ const {
 // ไม่จำเป็นต้องใช้ stream และ crypto ในไฟล์ client นี้ จึงลบออกไป
 
 // --- Configuration ---
-const ENDPOINT = "http://localhost:9000";
+require("dotenv").config({ quiet: true });
+const ENDPOINT = process.env.S3_ENDPOINT || `http://localhost:${process.env.PORT || 9000}`;
 const BUCKET_NAME = "client-test-bucket-123";
 const OBJECT_KEY_1 = "documents/report-2025.txt";
 const OBJECT_KEY_2 = "images/logo.png";
 const TEST_CONTENT = "This is a test file content for S3 compatibility check.";
-const ACCESS_KEY_ID = 'test-access-key'; // ต้องตรงกับค่าที่เซิร์ฟเวอร์คาดหวัง
-const SECRET_ACCESS_KEY = 'test-secret-key'; // ต้องตรงกับค่าที่เซิร์ฟเวอร์คาดหวัง
+const ACCESS_KEY_ID = process.env.ACCESS_KEY_ID || 'test-access-key'; // ต้องตรงกับค่าที่เซิร์ฟเวอร์คาดหวัง
+const SECRET_ACCESS_KEY = process.env.SECRET_ACCESS_KEY || 'test-secret-key'; // ต้องตรงกับค่าที่เซิร์ฟเวอร์คาดหวัง
 
 // S3 Client Configuration
 const s3Client = new S3Client({

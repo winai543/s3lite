@@ -12,3 +12,7 @@ yarn-error.log
 # Ignore database files but keep the directory structure
 db_data/*
 !db_data/.gitkeep
+
+file_storage_data/*
+!file_storage_data/.gitkeep
+coverage/
